@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import {
   createReadStream,
+  readFileSync,
   writeFileSync,
   rmSync,
   mkdtempSync,
@@ -305,6 +306,43 @@ try {
     createHash("sha256").update(sample).digest(),
   );
   console.log("Saving, picker cancellation, batch and empty file OK");
+  await b.evaluate(() => {
+    window.showSaveFilePicker = () => {
+      throw Error("Unexpected picker");
+    };
+  });
+  const photos = ["one.jpg", "two.jpg", "three.jpg"].map((name) => ({
+    name,
+    mimeType: "image/jpeg",
+    buffer: randomBytes(16384),
+  }));
+  await a.setInputFiles("#files", photos);
+  await a.click("dialog .card");
+  await a.click("#sendFiles");
+  await b
+    .locator(".batch")
+    .filter({ hasText: "3 files" })
+    .locator("button")
+    .click();
+  await b.waitForSelector('#completion:has-text("3 files received")');
+  await b.click("#completion .saveAgain");
+  for (const photo of photos) {
+    const download = b.waitForEvent("download");
+    await b
+      .locator(".row")
+      .filter({ hasText: photo.name })
+      .locator(".saveFile")
+      .click();
+    assert.deepEqual(readFileSync(await (await download).path()), photo.buffer);
+  }
+  await b.evaluate(() => {
+    window.showSaveFilePicker = undefined;
+  });
+  await b.click("#clear");
+  await b.click("#hide");
+  console.log(
+    "One approval for three files and individual download retries OK",
+  );
   console.log(
     "Private quota",
     await b.evaluate(async () => (await navigator.storage.estimate()).quota),

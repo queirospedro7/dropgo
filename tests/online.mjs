@@ -193,6 +193,22 @@ try {
       );
   });
   assert.equal(await a.locator(".fileLine").count(), 2);
+  assert.ok(
+    await a.evaluate(async () => {
+      const list = document.querySelector(".fileList");
+      const until = performance.now() + 400;
+      do {
+        if (
+          list.scrollWidth > list.clientWidth ||
+          list.scrollHeight > list.clientHeight
+        )
+          return false;
+        await new Promise(requestAnimationFrame);
+      } while (performance.now() < until);
+      return true;
+    }),
+    "No transient overflow during file selection",
+  );
   await a.click("#close");
   if (process.env.DROPGO_PREVIEWS) {
     await a.waitForTimeout(500);
@@ -452,6 +468,17 @@ try {
     "Touch picker, mobile recipients, download retry and mobile-to-mobile transfer OK",
   );
   assert.equal(await other.locator("#devices .card").count(), 0);
+  await b.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  assert.ok(await b.evaluate(() => scrollY > 0));
+  await b.reload();
+  await b.waitForSelector("#mine .card");
+  assert.equal(await b.evaluate(() => scrollY), 0);
+  assert.equal(
+    await b
+      .locator("#pick")
+      .evaluate((button) => getComputedStyle(button).webkitTapHighlightColor),
+    "rgba(0, 0, 0, 0)",
+  );
   if (addresses.length) {
     const desktop = await page("192.0.2.55", undefined, true);
     const phone = await page("192.0.2.55", "Pixel 7", true);

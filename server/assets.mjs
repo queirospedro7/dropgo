@@ -19,7 +19,7 @@ for (const [path, file, type] of [
   files.set(path, [read(file), type]);
 // Keep controls usable after the signalling server shuts down.
 const icons = [];
-for (const icon of "files check plus folder-open pause play sun moon chevron-left chevron-right laptop circle-question-mark arrow-down-up settings smartphone arrow-up-right x copy qr-code pencil inbox shield-check refresh-cw".split(
+for (const icon of "files image film music file-text archive check plus folder-open pause play sun moon chevron-left chevron-right laptop circle-question-mark arrow-down-up settings smartphone arrow-up-right x copy qr-code pencil inbox shield-check refresh-cw".split(
   " ",
 )) {
   const encoded = read(

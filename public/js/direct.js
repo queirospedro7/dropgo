@@ -171,6 +171,7 @@ function attach(s, dc, file, record) {
     },
   };
   s.items.add(j);
+  if (j.get) updateBatch(s);
   dc.binaryType = "arraybuffer";
   dc.bufferedAmountLowThreshold = 2 * MiB;
   dc.onbufferedamountlow = () => j.wake?.();
@@ -307,6 +308,7 @@ function stop(j, status, notify = true) {
   else cleanup(j);
   const s = j.session;
   s.items.delete(j);
+  if (!j.row && j.get) updateBatch(s);
   // Allow the final receipt to reach the sender before closing the association.
   if (status !== "done" || !j.get) j.dc.close();
   if (!s.items.size)
@@ -320,13 +322,14 @@ function stop(j, status, notify = true) {
 async function cleanup(j) {
   if (j.tmp) await j.root.removeEntry(j.tmp).catch(() => {});
 }
-async function accept(j, button) {
+async function accept(j, button, batch = false) {
   if (j.status || j.phase !== "pending") return;
   button.disabled = true;
   j.phase = "choosing";
+  updateBatch(j.session);
   try {
     let handle;
-    if (window.showSaveFilePicker) {
+    if (!batch && window.showSaveFilePicker) {
       handle = await showSaveFilePicker({ suggestedName: j.name });
     } else if (!j.transferId && j.size > 32 * MiB) {
       const { quota, usage } = await navigator.storage.estimate();
@@ -359,6 +362,7 @@ async function accept(j, button) {
     if (e.name === "AbortError") {
       button.disabled = false;
       j.phase = "pending";
+      updateBatch(j.session);
       return;
     }
     toast("Could not save the file. Check free space and permissions.");

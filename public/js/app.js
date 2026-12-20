@@ -15,6 +15,15 @@ function styleIcon(i, name) {
   return i;
 }
 const icon = (n) => styleIcon(el("i"), n);
+function fileIcon(name) {
+  if (/\.(jpe?g|png|heic|heif|avif|gif|webp|svg|bmp|tiff?)$/i.test(name))
+    return icon("image");
+  if (/\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(name)) return icon("film");
+  if (/\.(mp3|wav|flac|m4a|ogg)$/i.test(name)) return icon("music");
+  if (/\.(pdf|docx?|txt|rtf|odt|md)$/i.test(name)) return icon("file-text");
+  if (/\.(zip|rar|7z|gz|tar)$/i.test(name)) return icon("archive");
+  return icon("files");
+}
 
 function btn(txt, fn, cls = "", img) {
   const b = el("button", txt, cls);
@@ -522,7 +531,12 @@ function choose(files, id) {
         remove.setAttribute("aria-label", "Remove " + file.name);
         const filename = el("span", file.name);
         filename.title = file.name;
-        r.append(icon("files"), filename, el("small", size(file.size)), remove);
+        r.append(
+          fileIcon(file.name),
+          filename,
+          el("small", size(file.size)),
+          remove,
+        );
         return r;
       }),
     );
@@ -758,6 +772,63 @@ window.ondrop = (e) => {
     e.target.closest?.("#devices .card")?.dataset.id,
   );
 };
+// A session represents one selection from one sender. Only approve offers
+// already listed when the user clicks, never later arrivals on this connection.
+function updateBatch(session) {
+  if (!session.group) return;
+  const items = [...session.items].filter(
+    (item) => !item.status && !item.resuming,
+  );
+  const pending = items.filter(
+    (item) => item.acceptButton && item.phase === "pending",
+  );
+  const preparing = items.filter((item) => !item.row).length;
+  const header = session.group.firstElementChild;
+  header.hidden = pending.length + preparing < 2;
+  if (header.hidden) return;
+  const total = pending.reduce((sum, item) => sum + item.size, 0);
+  header.querySelector("span").textContent = preparing
+    ? "Preparing files · " +
+      pending.length +
+      " of " +
+      (pending.length + preparing)
+    : pending.length + " files · " + size(total);
+  header.querySelector("button").disabled = !!preparing;
+}
+function addIncoming(j) {
+  const session = j.session;
+  if (!session.group?.isConnected) {
+    const group = el("section", "", "incoming");
+    const header = el("div", "", "batch");
+    const details = el("div");
+    details.append(el("b", j.person), el("span"));
+    const acceptAll = btn(
+      "Accept all",
+      () => {
+        for (const item of [...session.items]) {
+          if (item.acceptButton) accept(item, item.acceptButton, true);
+        }
+      },
+      "primary",
+      "check",
+    );
+    header.append(
+      details,
+      acceptAll,
+      j.row.querySelector(".verification").cloneNode(true),
+    );
+    group.append(header);
+    session.group = group;
+  }
+  $("#history").prepend(session.group);
+  session.group.append(j.row);
+  updateBatch(session);
+}
+function removeJobRow(j) {
+  const group = j.session.group;
+  j.row.remove();
+  if (group && !group.querySelector(".row")) group.remove();
+}
 function job(j) {
   jobs.set(j.id, j);
   if (!j.resuming) panel.hidden = false;
@@ -766,7 +837,7 @@ function job(j) {
   $("#empty").hidden = true;
   j.row = el("div", "", "row");
   const info = el("div");
-  j.label = el("span");
+  j.label = el("span", "", "jobStatus");
   j.bar = el("progress");
   j.bar.setAttribute("aria-label", j.name);
   j.bar.hidden = true;
@@ -777,7 +848,7 @@ function job(j) {
     j.bar,
   );
   j.row.dataset.direction = j.get ? "in" : "out";
-  j.row.append(icon("files"), info);
+  j.row.append(fileIcon(j.name), info);
   j.actions = el("aside", "", "line");
   j.label.textContent = j.get ? "Incoming file" : "Waiting for approval";
   if (!j.resuming) {
@@ -793,15 +864,20 @@ function job(j) {
     );
     info.append(verify);
   }
-  if (j.get && !j.resuming)
-    j.actions.append(
-      btn("Accept", (e) => accept(j, e.currentTarget), "primary"),
+  if (j.get && !j.resuming) {
+    j.acceptButton = btn(
+      "Accept",
+      (e) => accept(j, e.currentTarget),
+      "primary",
     );
+    j.actions.append(j.acceptButton);
+  }
   const cancel = btn("", () => stop(j, "cancel"), "mini", "x");
   cancel.title = j.get ? "Decline or cancel" : "Cancel";
   j.actions.append(cancel);
   j.row.append(j.actions);
-  $("#history").prepend(j.row);
+  if (j.acceptButton) addIncoming(j);
+  else $("#history").prepend(j.row);
   if (j.get && !j.resuming) {
     if (!$("#recipients")) dialog.close();
     else toast("Incoming file from " + j.person);
@@ -830,13 +906,14 @@ function offerDownload(j, blob, cleanup) {
     cleanup?.();
     j.releaseDownload = null;
   };
-  if (mobileDevice) j.row.append(link);
+  if (mobileDevice || j.session.count > 1) j.row.append(link);
   link.click();
 }
 function finish(j, status) {
   j.status = status;
+  updateBatch(j.session);
   if (status === "waiting") {
-    j.row.remove();
+    removeJobRow(j);
     jobs.delete(j.id);
     badge();
     endFlow(j);
@@ -864,7 +941,7 @@ $("#clear").onclick = () => {
   for (const j of jobs.values())
     if (j.status) {
       j.releaseDownload?.();
-      j.row.remove();
+      removeJobRow(j);
       jobs.delete(j.id);
     }
   $("#empty").hidden = !!jobs.size;

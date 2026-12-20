@@ -1,3 +1,7 @@
+history.scrollRestoration = "manual";
+window.addEventListener("pageshow", () => {
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+});
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
   const dark = localStorage.dropgoTheme

@@ -39,6 +39,13 @@ main,
 }
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+summary,
+.saveFile {
+  -webkit-user-select: none;
+  user-select: none;
 }
 [hidden] {
   display: none !important;
@@ -77,8 +84,10 @@ button {
     background-color 0.15s,
     border-color 0.15s;
 }
-button:hover {
-  background: var(--soft);
+@media (hover: hover) {
+  button:hover {
+    background: var(--soft);
+  }
 }
 button:active {
   background: var(--tint);
@@ -837,7 +846,8 @@ footer {
   display: grid;
   gap: 6px;
   max-height: 26dvh;
-  overflow: auto;
+  overflow: hidden auto;
+  grid-template-columns: minmax(0, 1fr);
   overscroll-behavior: contain;
 }
 #recipients .card {
@@ -896,8 +906,15 @@ footer {
   max-height: 16dvh;
 }
 .fileLine {
-  animation: slideFile 0.35s both;
+  animation: fileIn 0.28s var(--ease-out) both;
   padding-left: 4px;
+  min-width: 0;
+}
+@keyframes fileIn {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
 }
 .fileLine span {
   font-size: 14px;
@@ -932,6 +949,7 @@ footer {
   gap: 10px;
 }
 dialog:has(#recipients) {
+  overflow: hidden auto;
   width: min(460px, 94vw);
   max-height: 92dvh;
 }
@@ -1039,17 +1057,21 @@ footer button {
   width: 1.28em;
   transition: transform 0.35s;
 }
-#home:hover img {
-  transform: translate(3px, -3px);
+@media (hover: hover) {
+  #home:hover img {
+    transform: translate(3px, -3px);
+  }
 }
 #menu {
   display: flex;
   align-items: center;
   gap: 2.6vw;
 }
-#menu button:not(.primary):hover,
-footer button:hover {
-  color: var(--blue);
+@media (hover: hover) {
+  #menu button:not(.primary):hover,
+  footer button:hover {
+    color: var(--blue);
+  }
 }
 #menu :is(#settings, #activity, #address) i {
   display: none;
@@ -2242,10 +2264,12 @@ body:has(#queue > :not([hidden])) #draft {
 #orbit .card:hover b {
   text-decoration: none;
 }
-#devices .card:hover .device {
-  box-shadow:
-    0 0 0 5px var(--board),
-    0 0 0 6px var(--type);
+@media (hover: hover) {
+  #devices .card:hover .device {
+    box-shadow:
+      0 0 0 5px var(--board),
+      0 0 0 6px var(--type);
+  }
 }
 #orbit .device {
   transition:
@@ -2962,25 +2986,26 @@ dialog[open] #content > :is(p:first-child, #addFiles, b:first-child) {
   width: 78px;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--face);
+  background: #147550;
+  color: white;
+  z-index: 2;
   display: grid;
   place-items: center;
   pointer-events: none;
-  animation: confirm 1.85s var(--ease-out) both;
+  animation: confirm 2.2s 0.16s var(--ease-out) both;
 }
 #successMark:before {
   content: "";
   position: absolute;
   inset: -4px;
-  border: 2px solid var(--type);
+  border: 2px solid #23aa78;
   border-radius: 50%;
-  animation: confirmWave 1s 0.14s ease-out both;
+  animation: confirmWave 1s 0.42s ease-out both;
 }
 #successMark i {
   width: 52%;
   height: 52%;
-  animation: drawCheck 0.38s 0.12s var(--ease-out) both;
+  animation: drawCheck 0.44s 0.46s var(--ease-out) both;
 }
 @keyframes confirm {
   0% {
@@ -3015,10 +3040,12 @@ dialog[open] #content > :is(p:first-child, #addFiles, b:first-child) {
     clip-path: inset(0);
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 620px) {
   #successMark {
     width: 60px;
   }
+}
+@media (max-width: 760px) {
   #completion {
     padding: 14px 16px 16px;
   }
@@ -3073,4 +3100,138 @@ dialog[open] #content > :is(p:first-child, #addFiles, b:first-child) {
 #orbit.suspended .receiving .device:after,
 body:has(dialog[open]) #discovery:before {
   animation-play-state: paused;
+}
+
+.batch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  margin-block: 8px;
+  border-radius: 18px;
+  background: var(--soft);
+}
+.batch div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.batch span {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.batch button {
+  flex: none;
+  border-radius: 24px;
+  min-height: 44px;
+}
+.batch:not([hidden]) + .row {
+  border-top: 0;
+}
+.batch .verification {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+.batch .pin {
+  color: var(--blue);
+  font: 15px monospace;
+  margin-bottom: 6px;
+}
+.batch:not([hidden]) ~ .row:has(.line .primary) :is(.verification, .jobStatus) {
+  display: none;
+}
+@media (max-width: 760px) {
+  #panel .batch:not([hidden]) ~ .row:has(.line .primary) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    padding-block: 10px;
+  }
+  .batch:not([hidden]) ~ .row .line .primary {
+    padding-inline: 12px;
+    background: var(--soft);
+    color: var(--ink);
+  }
+  .batch:not([hidden]) ~ .row .line .primary:active {
+    background: var(--tint);
+  }
+}
+.row[data-status="done"] > i,
+.receipt .transferTitle i {
+  color: #19875e;
+  animation: popIn 0.46s var(--ease-out) both;
+}
+[data-theme="dark"]
+  :is(.row[data-status="done"] > i, .receipt .transferTitle i) {
+  color: #61daa6;
+}
+#live:has(#completion) {
+  overflow: hidden;
+}
+@media (hover: none) {
+  #menu button:not(.primary),
+  #expand,
+  .mini {
+    transition:
+      scale 0.18s var(--ease-out),
+      color 0.2s,
+      background-color 0.2s;
+  }
+  #devices .card:hover .device {
+    background: white;
+  }
+  #orbit .card:hover .device,
+  #recipients .card:hover .device {
+    scale: 1;
+  }
+  #orbit .card:active .device,
+  #recipients .card:active .device {
+    scale: 0.93;
+  }
+  #menu button:active,
+  #expand:active,
+  .mini:active {
+    scale: 0.94;
+  }
+}
+@media (max-width: 760px) {
+  #panel,
+  dialog[open]:has(#recipients) {
+    overflow-x: hidden;
+  }
+  #panel,
+  dialog[open] {
+    scrollbar-width: none;
+  }
+  .fileList,
+  #recipients {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ring) transparent;
+  }
+  #content:has(.fileLine) .fileList {
+    max-height: clamp(52px, 19dvh, 185px);
+  }
+  .fileLine {
+    padding-left: 10px;
+    background: var(--soft);
+    border-radius: 14px;
+    border-bottom: none;
+  }
+  .fileLine > i {
+    color: var(--blue);
+    width: 18px;
+  }
+  #panel .row {
+    gap: 12px;
+  }
+  .row .line .mini {
+    border-radius: 50%;
+    background: var(--soft);
+  }
+  #recipients .card[aria-pressed="true"] > i {
+    animation: popIn 0.32s var(--ease-out);
+  }
 }

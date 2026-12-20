@@ -440,6 +440,15 @@ function completeFlow(j) {
   j.label.textContent =
     "Transfer complete · " + time + " · " + speed + " average";
   if (activeFlows.size) return;
+  const completed = [...jobs.values()].filter(
+    (item) => item.session === j.session && item.status === "done",
+  );
+  const multiple = completed.length > 1;
+  const total = completed.reduce((sum, item) => sum + item.size, 0);
+  const batchTime = Math.max(
+    elapsed,
+    ...completed.map((item) => performance.now() - item.start + item.priorTime),
+  );
   const summary = el("div");
   summary.id = "completion";
   const info = el("div", "", "receipt");
@@ -447,14 +456,21 @@ function completeFlow(j) {
   const title = el("div", "", "transferTitle");
   const name = el("div");
   name.append(
-    el("b", j.get ? "File received" : "File sent"),
-    el("span", j.name),
+    el(
+      "b",
+      (multiple ? completed.length + " files" : "File") +
+        (j.get ? " received" : " sent"),
+    ),
+    el("span", multiple ? j.person + " · " + size(total) : j.name),
   );
   title.append(icon("check"), name);
   const stats = el("div", "", "stats");
   for (const [caption, value] of [
-    ["Total time", time],
-    ["Average speed", speed],
+    ["Total time", multiple ? duration(batchTime) : time],
+    [
+      "Average speed",
+      multiple ? size((total * 1000) / batchTime) + "/s" : speed,
+    ],
   ]) {
     const block = el("div");
     block.append(el("span", caption), el("b", value));
@@ -464,7 +480,18 @@ function completeFlow(j) {
   const close = btn("", dismissCompletion, "mini", "x");
   close.setAttribute("aria-label", "Dismiss summary");
   summary.append(info, close);
-  if (j.get && mobileDevice && j.releaseDownload) {
+  if (j.get && multiple && completed.some((item) => item.releaseDownload)) {
+    summary.append(
+      btn(
+        "View files",
+        () => {
+          panel.hidden = false;
+          j.session.group?.scrollIntoView({ block: "nearest" });
+        },
+        "saveAgain",
+      ),
+    );
+  } else if (j.get && mobileDevice && j.releaseDownload) {
     const save = btn(
       "Save file",
       () => j.row.querySelector(".saveFile")?.click(),
