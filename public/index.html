@@ -8,6 +8,13 @@
     />
     <meta name="theme-color" content="#faf9f6" />
     <title>DropGo · Local file sharing</title>
+    <link
+      rel="preload"
+      href="/font.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="icon" href="/logo.svg" />
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/style.css" />
@@ -56,8 +63,8 @@
           </h1>
           <div class="instructions">
             <p>
-              Open DropGo on the same network. Drop files anywhere or choose a
-              device to start. Your files stay end-to-end encrypted.
+              Open DropGo on both devices on the same network. Drop files here
+              to send them directly with end-to-end encryption.
             </p>
             <button id="pick" class="inspect" aria-label="Choose files">
               <span>Choose files</span><i aria-hidden="true">↗</i>
@@ -80,7 +87,7 @@
             <div>
               <strong id="title" aria-live="polite">Connecting…</strong>
               <p id="lead">Searching your network.</p>
-              <button id="hotspot" hidden>Connect via hotspot</button>
+              <button id="hotspot" hidden>Connect with QR</button>
             </div>
             <button id="expand" aria-label="Expand orbit" aria-expanded="false">
               <span aria-hidden="true">↗</span>
@@ -140,9 +147,9 @@
       </div>
       <button id="clear" hidden>Clear finished transfers</button>
     </section>
-    <dialog>
+    <dialog aria-labelledby="modalHeading">
       <div class="heading">
-        <h2></h2>
+        <h2 id="modalHeading"></h2>
         <button id="close" aria-label="Close"><i data-i="x"></i></button>
       </div>
       <div id="content"></div>

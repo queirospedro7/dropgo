@@ -9,7 +9,10 @@ import { createHash } from "node:crypto";
 import api from "../api/nearby.js";
 import { tls } from "../server/tls.mjs";
 import { files } from "../server/assets.mjs";
+const headers = JSON.parse(readFileSync("vercel.json", "utf8")).headers[0]
+  .headers;
 const server = createServer(tls, async (req, res) => {
+  for (const { key, value } of headers) res.setHeader(key, value);
   if (req.url === "/api/nearby") {
     let text = "";
     for await (const chunk of req) text += chunk;
@@ -26,10 +29,9 @@ const server = createServer(tls, async (req, res) => {
     res.json = (data) => res.end(JSON.stringify(data));
     return api(req, res);
   }
-  const type =
-    req.url === "/nearby.js"
-      ? "application/javascript"
-      : files.get(req.url)?.[1];
+  const type = ["/nearby.js", "/invite-qr.js"].includes(req.url)
+    ? "application/javascript"
+    : files.get(req.url)?.[1];
   if (!type) return res.writeHead(404).end();
   res.setHeader("Content-Type", type);
   res.end(readFileSync("dist" + (req.url === "/" ? "/index.html" : req.url)));
@@ -40,6 +42,7 @@ const url = "https://127.0.0.1:" + server.address().port;
 const browser = await chromium.launch({
   channel: "msedge",
 });
+const errors = [];
 async function page(ip, profile, link = url) {
   const p = await browser.newPage({
     ignoreHTTPSErrors: true,
@@ -48,7 +51,7 @@ async function page(ip, profile, link = url) {
     ...(profile ? { ...devices[profile], deviceScaleFactor: 1 } : {}),
   });
   p.setDefaultTimeout(25000);
-  p.on("pageerror", console.error);
+  p.on("pageerror", (error) => errors.push(error.message));
   p.on("console", (m) => {
     if (m.type() === "error") console.error(m.text());
   });
@@ -83,15 +86,13 @@ async function page(ip, profile, link = url) {
 try {
   const a = await page("192.0.2.1");
   await a.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await a.click("#address");
-  assert.equal(await a.evaluate(() => navigator.clipboard.readText()), url);
-  assert.equal(await a.innerText("#address"), "Copied");
+  assert.ok(await a.isHidden("#address"));
+  assert.ok(await a.isHidden("#hotspot"));
   await a.click("#settings");
+  await a.click(".copyButton");
+  assert.equal(await a.evaluate(() => navigator.clipboard.readText()), url);
   assert.ok(!(await a.innerText("body")).includes(url));
   await a.click("#close");
-  await a.waitForFunction(() =>
-    document.querySelector("#address").textContent.includes("Copy link"),
-  );
   if (process.env.DROPGO_PREVIEWS) {
     await a.waitForTimeout(1400);
     await a.screenshot({ path: process.env.DROPGO_PREVIEWS + "/home.png" });
@@ -249,7 +250,12 @@ try {
   await b.tap("#expand");
   await b.waitForFunction(() => scrollY === 0);
   console.log("Orbit alignment, expansion and collapse OK");
-  await a.locator("#devices .card").first().click();
+  const target = await a.locator("#devices .card").first().boundingBox();
+  await a.mouse.click(
+    target.x + target.width / 2,
+    target.y + target.height / 2,
+  );
+  await a.waitForSelector("#recipients [aria-pressed=true]");
   assert.equal(await a.locator("#recipients [aria-pressed=true]").count(), 1);
   if (process.env.DROPGO_PREVIEWS) {
     await a.waitForTimeout(500);
@@ -394,18 +400,25 @@ try {
   await other.waitForSelector("#mine .card");
   await other.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await other.bringToFront();
-  await other.click("#settings");
-  await other.getByText("Private link", { exact: true }).click();
-  await Promise.all([other.waitForEvent("load"), other.click("#copyPrivate")]);
+  await other.waitForSelector("#hotspot");
+  assert.equal(await other.locator("#inviteURL").count(), 0);
+  await Promise.all([other.waitForEvent("load"), other.click("#hotspot")]);
+  await other.waitForFunction(
+    () => document.querySelector("#inviteQR")?.width === 288,
+  );
+  await other.click("#copyPrivate");
   const privateLink = await other.evaluate(() =>
     navigator.clipboard.readText(),
   );
   assert.ok(privateLink.startsWith(url + "/#hotspot="));
+  assert.equal(await other.inputValue("#inviteURL"), privateLink);
   const android = await page("2001:db8:12::4", "Pixel 7", privateLink);
   await android.waitForSelector("#devices .card");
   await other.waitForSelector("#devices .card");
   assert.equal(await android.locator("#devices .card").count(), 1);
   assert.equal(android.url(), url + "/");
+  await other.waitForSelector("#inviteURL", { state: "detached" });
+  assert.ok(await other.isHidden("#hotspot"));
   const file = android.waitForEvent("filechooser");
   await android.tap("#pick");
   await (
@@ -426,6 +439,7 @@ try {
   console.log(
     "Private pairing across simulated IPv4 and IPv6 egress and direct transfer OK",
   );
+  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
   server.close();

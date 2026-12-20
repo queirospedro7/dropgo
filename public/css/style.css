@@ -887,7 +887,7 @@ dialog:has(#recipients) {
   }
 }
 :root {
-  --edge: 4vw;
+  --edge: 6vw;
   --ink: #17181b;
   --brand: #17181b;
   --paper: #faf9f6;
@@ -1179,20 +1179,20 @@ dialog::backdrop {
 #dropSurface:active .viewCursor {
   scale: 0.85;
 }
-@media (pointer: fine) {
-  #dropSurface:not(.nearControl) {
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  #dropSurface:hover:not(.nearControl).tracking {
     cursor: none;
   }
   #dropSurface.nearControl .viewCursor {
     opacity: 0;
   }
-  #dropSurface:hover:not(.nearControl) .viewCursor {
+  #dropSurface:hover:not(.nearControl).tracking .viewCursor {
+    top: 0;
+    left: 0;
     translate: -50% -50%;
     right: auto;
     bottom: auto;
-    transition:
-      left 0.12s ease-out,
-      top 0.12s ease-out;
+    transition: transform 0.11s cubic-bezier(0.16, 0.76, 0.35, 1);
   }
 }
 
@@ -1228,8 +1228,11 @@ h1 b {
   animation: headline 0.85s 0.45s cubic-bezier(0.16, 0.78, 0.2, 1) both;
 }
 h1 span + span b {
-  color: var(--orange);
+  color: #ed4819;
   animation-delay: 0.57s;
+}
+[data-theme="dark"] h1 span + span b {
+  color: #ff7144;
 }
 @keyframes headline {
   from {
@@ -1282,7 +1285,7 @@ h1 span + span b {
   position: relative;
   height: 100dvh;
   isolation: isolate;
-  --board: #ff683e;
+  --board: #ff673a;
   --type: #181714;
   --guide: #19171452;
   --accent: #191714;
@@ -1376,8 +1379,9 @@ h1 span + span b {
 #orbit {
   position: absolute;
   left: 50%;
-  top: calc(46% - 13% * var(--inset));
-  transform: translate(-50%, -50%) scale(var(--zoom));
+  top: 46%;
+  transform: translate(-50%, calc(-50% - 11dvh * var(--inset)))
+    scale(var(--zoom));
   width: min(65vw, 1150px);
   height: 48%;
   pointer-events: none;
@@ -1391,6 +1395,7 @@ h1 span + span b {
   border-radius: 50%;
 }
 #orbit:after {
+  z-index: -1;
   display: none;
 }
 #orbit:has(#devices:empty):after {
@@ -1573,9 +1578,10 @@ footer #pair {
     max-width: 62vw;
   }
   #orbit {
-    top: calc(46% - 5% * var(--inset));
-    width: 67vw;
-    height: 48%;
+    transform: translate(-50%, calc(-50% - 5dvh * var(--inset)))
+      scale(var(--zoom));
+    width: min(72vw, 48dvh);
+    height: clamp(280px, 76vw, 48dvh);
   }
   #orbit .card b {
     font-size: 12px;
@@ -2100,6 +2106,132 @@ body:has(#draft:not([hidden])) #stage #pages {
 body:has(#queue > :not([hidden])) #draft {
   bottom: calc(26dvh + env(safe-area-inset-bottom));
 }
+#identity {
+  border: none;
+}
+#identity b {
+  letter-spacing: -0.025em;
+}
+#identity i:last-child {
+  transition: translate 0.25s;
+}
+#identity:hover i:last-child {
+  translate: 2px -2px;
+}
+#orbit .card > div + div {
+  padding-inline: 7px;
+}
+#orbit .card:hover b {
+  text-decoration: none;
+}
+#devices .card:hover .device {
+  box-shadow:
+    0 0 0 5px var(--board),
+    0 0 0 6px var(--type);
+}
+#orbit .device {
+  transition:
+    scale 0.32s cubic-bezier(0.2, 0.8, 0.25, 1),
+    box-shadow 0.3s;
+}
+#radar:has(#devices:empty) #orbit:after {
+  animation-duration: 3.8s;
+}
+#intro,
+#orbit,
+#dropSurface {
+  touch-action: manipulation;
+}
+#recipients .card {
+  transition:
+    background 0.22s,
+    border-color 0.22s;
+}
+#recipients .card[aria-pressed="false"] > i {
+  opacity: 0;
+}
+#content .selection {
+  font-weight: 600;
+}
+#content .selection span {
+  font-variant-numeric: tabular-nums;
+}
+#panel .heading button,
+dialog > .heading button {
+  border-radius: 100%;
+}
+#panel .heading button:hover i,
+dialog > .heading button:hover i {
+  rotate: 90deg;
+}
+:is(#panel, dialog) > .heading i {
+  transition: rotate 0.3s;
+}
+#toast {
+  max-width: min(90vw, 460px);
+}
+@media (min-width: 761px) {
+  .instructions p {
+    max-width: 22em;
+    text-wrap: pretty;
+  }
+  #hero {
+    padding-top: max(112px, 15svh);
+  }
+  header {
+    top: clamp(22px, 4svh, 60px);
+  }
+  #pick {
+    gap: 1em;
+  }
+  .opening {
+    padding-bottom: clamp(32px, 6svh, 96px);
+  }
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  .opening {
+    display: block;
+  }
+  h1 {
+    font-size: 10vw;
+  }
+  .instructions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 4svh;
+    gap: 24px;
+  }
+  .instructions p {
+    margin: 0;
+    max-width: 54%;
+  }
+}
+@media (max-height: 550px) {
+  #orbit {
+    transform: translate(-50%, -50%) scale(var(--zoom));
+  }
+  #hotspot {
+    min-height: 30px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .instructions {
+    animation: reveal 0.62s 0.62s both;
+  }
+  #intro {
+    animation: reveal 0.65s 0.82s both;
+  }
+  #devices .device {
+    animation: deviceIn 0.46s cubic-bezier(0.18, 0.79, 0.23, 1) both;
+  }
+  @keyframes deviceIn {
+    from {
+      opacity: 0;
+      transform: scale(0.8) translateY(8px);
+    }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .launch {
     display: none;
@@ -2133,4 +2265,38 @@ body:has(#queue > :not([hidden])) #draft {
   #lead {
     max-width: 59vw;
   }
+}
+
+#inviteQR {
+  display: block;
+  width: min(228px, 58vw, 34dvh);
+  height: auto;
+  margin: 0 auto;
+  border-radius: 14px;
+  background: white;
+}
+#inviteURL {
+  font-size: 14px;
+  min-width: 0;
+  text-overflow: ellipsis;
+  background: var(--paper);
+}
+#content:has(#inviteQR) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.inviteStatus:empty {
+  display: none;
+}
+#copyPrivate {
+  border-radius: 50px;
+  min-height: 48px;
+}
+#hotspot {
+  gap: 7px;
+}
+
+#hero #identity[hidden] {
+  display: flex !important;
+  visibility: hidden;
 }

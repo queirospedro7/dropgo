@@ -123,7 +123,8 @@ try {
   const before = await peer.boundingBox();
   await a.waitForTimeout(500);
   assert.notDeepEqual(await peer.boundingBox(), before);
-  await peer.hover();
+  const target = await peer.boundingBox();
+  await a.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
   await a.waitForSelector("#devices .card:hover");
   const paused = await peer.boundingBox();
   await a.waitForTimeout(300);

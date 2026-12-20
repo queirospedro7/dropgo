@@ -29,11 +29,21 @@ const Recovery = (() => {
   }
   const range = (id) =>
     IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
-  function discard(id, receipt = false) {
+  function discard(id, receipt = null) {
     waiting.delete(id);
     return write((records, parts) => {
       parts.delete(range(id));
-      if (receipt) records.put({ id, done: true, updated: Date.now() }, id);
+      if (receipt)
+        records.put(
+          {
+            id,
+            done: true,
+            updated: Date.now(),
+            peer: receipt.peer,
+            owner: receipt.owner,
+          },
+          id,
+        );
       else records.delete(id);
     });
   }
@@ -265,7 +275,7 @@ const Recovery = (() => {
     } else {
       offerDownload(j, blob);
     }
-    await discard(r.id, true);
+    await discard(r.id, r);
   }
   function show() {
     const box = $("#waiting");
@@ -339,14 +349,10 @@ const Recovery = (() => {
   }
   async function lookup(j, id) {
     const r = await read("records", id);
-    if (!r || r.done) return r;
-    if (
-      !r.get ||
-      r.peer !== j.session.peer.key ||
-      r.owner !== identity ||
-      busy.has(id)
-    )
-      throw Error("Resume denied");
+    if (!r || r.peer !== j.session.peer.key || r.owner !== identity)
+      return null;
+    if (r.done) return r;
+    if (!r.get || busy.has(id)) throw Error("Resume denied");
     return r;
   }
   function release(j, status) {

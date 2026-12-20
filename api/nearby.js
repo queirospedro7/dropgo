@@ -89,12 +89,17 @@ export default async function handler(req, res) {
   const address = network(req.headers["x-vercel-forwarded-for"] || "");
   if (!address) return end(403);
 
-  if (Number(req.headers["content-length"]) > 20000) return end(413);
+  if (
+    Number(req.headers["content-length"]) > 20000 ||
+    Buffer.byteLength(JSON.stringify(req.body ?? null)) > 20000
+  )
+    return end(413);
   const { secret, signal, leave, connected = [], pairRoom } = req.body || {};
   if (
     (pairRoom !== undefined &&
       (typeof pairRoom !== "string" || !/^[a-f0-9]{64}$/.test(pairRoom))) ||
     !uuid(secret) ||
+    (leave !== undefined && typeof leave !== "boolean") ||
     !Array.isArray(connected) ||
     connected.length > 20 ||
     !connected.every(validId)

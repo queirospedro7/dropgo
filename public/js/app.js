@@ -171,81 +171,111 @@ function address(m) {
 $("#address").onclick = copyAddress;
 if (window.NearbySocket) {
   const hotspot = $("#hotspot");
-  hotspot.hidden = !pairToken;
-  hotspot.textContent = pairToken
-    ? "Hotspot link · Manage"
-    : "Connect via hotspot";
+  hotspot.textContent = "Connect with QR";
   const changeMode = (token) => {
     if (
       selected.length ||
       sessions.size ||
       [...jobs.values()].some((j) => !j.status)
     ) {
-      toast("Finish transfers and clear selected files first.");
+      modal(
+        "Connection in use",
+        el(
+          "p",
+          "Finish transfers and clear selected files before switching connections.",
+        ),
+      );
       return;
     }
-    if (token) sessionStorage.setItem("dropgoPair", token);
-    else sessionStorage.removeItem("dropgoPair");
+    if (token) {
+      sessionStorage.setItem("dropgoPair", token);
+      sessionStorage.setItem("showInvite", "1");
+    } else {
+      sessionStorage.removeItem("dropgoPair");
+      sessionStorage.removeItem("showInvite");
+    }
     location.reload();
   };
-  hotspot.onclick = () => {
-    const description = el(
-      "p",
-      pairToken
-        ? "Send the private link only to your other device. Close its old DropGo tab first. Both devices must be on the same local network."
-        : "Use this when sharing mobile data. Create a private link on one device, then open it on the other. This switches from automatic discovery to a two-device session.",
-    );
-    const status = el("p");
+  hotspot.onclick = async () => {
+    if (!pairToken) {
+      const token = Array.from(
+        crypto.getRandomValues(new Uint8Array(32)),
+        (v) => v.toString(16).padStart(2, "0"),
+      ).join("");
+      changeMode(token);
+      return;
+    }
+    const leave = btn("Return to automatic discovery", () => changeMode(null));
+    if (others().length) {
+      modal(
+        "Hotspot connected",
+        el("p", "Your devices are connected directly."),
+        leave,
+      );
+      return;
+    }
+    const url = location.origin + "/#hotspot=" + pairToken;
+    const canvas = el("canvas");
+    canvas.id = "inviteQR";
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "Private DropGo invitation QR code");
+    const link = el("input");
+    link.id = "inviteURL";
+    link.type = "text";
+    link.readOnly = true;
+    link.value = url;
+    link.setAttribute("aria-label", "Private link");
+    link.onclick = () => link.select();
+    const status = el("p", "", "inviteStatus");
     status.setAttribute("role", "status");
     const copy = btn(
       "Copy private link",
       async () => {
-        if (
-          !pairToken &&
-          (selected.length ||
-            sessions.size ||
-            [...jobs.values()].some((j) => !j.status))
-        ) {
-          status.textContent =
-            "Finish transfers and clear selected files first.";
-          return;
-        }
-        const token =
-          pairToken ||
-          Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) =>
-            v.toString(16).padStart(2, "0"),
-          ).join("");
         try {
-          await navigator.clipboard.writeText(
-            location.origin + "/#hotspot=" + token,
-          );
+          await navigator.clipboard.writeText(url);
+          status.textContent = "Link copied.";
         } catch {
-          status.textContent = "Allow clipboard access and try again.";
-          return;
-        }
-        if (pairToken) status.textContent = "Private link copied.";
-        else {
-          sessionStorage.setItem("dropgoCopied", "1");
-          changeMode(token);
+          link.focus();
+          link.select();
+          status.textContent = "Copy the selected link.";
         }
       },
       "primary",
       "copy",
     );
     copy.id = "copyPrivate";
-    const controls = [description, copy, status];
-    if (pairToken)
-      controls.push(
-        btn("Return to automatic discovery", () => changeMode(null)),
-      );
-    modal("Hotspot connection", ...controls);
+    modal(
+      "Connect via hotspot",
+      el(
+        "p",
+        "Close the other device’s DropGo tab. Scan this code with its camera or open the private link on that device.",
+      ),
+      canvas,
+      link,
+      copy,
+      status,
+      leave,
+    );
+    try {
+      const { default: qr } = await import("/invite-qr.js");
+      if (canvas.isConnected)
+        await qr.toCanvas(canvas, url, {
+          width: 288,
+          margin: 4,
+          errorCorrectionLevel: "M",
+        });
+    } catch {
+      canvas.hidden = true;
+      status.textContent = "QR unavailable. Use the private link.";
+    }
   };
-  if (sessionStorage.getItem("dropgoCopied")) {
-    sessionStorage.removeItem("dropgoCopied");
-    toast("Private link copied. Open it on your other device.");
+  if (sessionStorage.getItem("showInvite")) {
+    sessionStorage.removeItem("showInvite");
+    if (pairToken && !incomingInvite)
+      window.addEventListener("DOMContentLoaded", () => hotspot.click(), {
+        once: true,
+      });
   }
-  if (pairToken) $("#address b").textContent = "Hotspot link";
-  if (pairToken) $("#address").onclick = hotspot.onclick;
 }
 function certificateDetails() {
   const details = el("details");
@@ -260,6 +290,7 @@ function settings() {
   const input = el("input");
   input.value = people.find((p) => p.id === me.id)?.name || "";
   input.maxLength = 30;
+  input.setAttribute("aria-label", "Device name");
   modal(
     "Settings",
     el("p", "Device name"),
@@ -287,8 +318,15 @@ function settings() {
     btn("How it works", () => $("#help").click(), "", "circle-question-mark"),
     ...(me.fingerprint ? [certificateDetails()] : []),
   );
-  if (window.NearbySocket && !pairToken)
-    content.append(btn("Private link", () => $("#hotspot").click()));
+  if (window.NearbySocket)
+    content.append(
+      btn(
+        pairToken ? "Manage hotspot" : "Connect with QR",
+        () => $("#hotspot").click(),
+        "",
+        "qr-code",
+      ),
+    );
   if (me.admin)
     for (const p of others())
       content.append(
@@ -374,7 +412,11 @@ function render() {
   $("#pick").disabled = $("#dropSurface").disabled = !self;
   const localOnly =
     !window.NearbySocket && me?.url.endsWith("//127.0.0.1:" + location.port);
-  $("#address").hidden = !self || !!localOnly;
+  $("#address").hidden = !!window.NearbySocket || !self || !!localOnly;
+  if (window.NearbySocket && peers.length) {
+    $("#hotspot").hidden = true;
+    if (dialog.open && $("#inviteURL")) dialog.close();
+  }
   $("#pair").hidden = !!window.NearbySocket || !self || !!localOnly;
   $("#status").classList.toggle("online", !!self);
   $("#discovery").textContent = !self
@@ -676,27 +718,39 @@ $("#home").onclick = () => goToSection("#hero");
 $("#explore").onclick = $("#discovery").onclick = () => goToSection("#stage");
 const surface = $("#dropSurface");
 const cursor = surface.querySelector(".viewCursor");
-function moveCursor(event) {
-  if (event.pointerType !== "mouse") return;
+let cursorFrame = 0,
+  pointer;
+function paintCursor() {
+  cursorFrame = 0;
   const bounds = surface.getBoundingClientRect();
   const radius = cursor.offsetWidth / 2 + 6;
   const button = $("#expand").getBoundingClientRect();
-  surface.classList.toggle(
-    "nearControl",
-    event.clientY < button.bottom + radius,
-  );
-  const position = (v, length, pad = 0) =>
-    Math.min(length - radius - pad, Math.max(radius + pad, v)) + "px";
   const gap = Math.max(0, $("#intro").offsetLeft - innerWidth * 0.04);
-  cursor.style.left = position(event.clientX - bounds.left, bounds.width, gap);
-  cursor.style.top = position(event.clientY - bounds.top, bounds.height);
+  const clamp = (v, len, pad = 0) =>
+    Math.min(len - radius - pad, Math.max(radius + pad, v));
+  const x = clamp(pointer.x - bounds.left, bounds.width, gap);
+  const y = clamp(pointer.y - bounds.top, bounds.height);
+  surface.classList.toggle("nearControl", pointer.y < button.bottom + radius);
+  surface.classList.add("tracking");
+  cursor.style.transform = "translate3d(" + x + "px," + y + "px,0)";
 }
-surface.onpointermove = surface.onpointerenter = moveCursor;
-surface.onpointerleave = () => {
-  surface.classList.remove("nearControl");
-  cursor.style.left = "";
-  cursor.style.top = "";
+surface.onpointermove = surface.onpointerenter = (event) => {
+  if (event.pointerType !== "mouse" || reduced.matches) return;
+  pointer = { x: event.clientX, y: event.clientY };
+  if (!cursorFrame) cursorFrame = requestAnimationFrame(paintCursor);
 };
+function resetCursor() {
+  cancelAnimationFrame(cursorFrame);
+  cursorFrame = 0;
+  surface.classList.remove("tracking", "nearControl");
+  cursor.style.transform = "";
+}
+surface.onpointerleave = resetCursor;
+window.addEventListener("scroll", resetCursor, { passive: true });
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
+  "change",
+  resetCursor,
+);
 $("#pick").onclick = () => $("#files").click();
 surface.onclick = () => (me ? choose([]) : goToSection("#stage"));
 
@@ -751,6 +805,7 @@ function job(j) {
   const info = el("div");
   j.label = el("span");
   j.bar = el("progress");
+  j.bar.setAttribute("aria-label", j.name);
   j.bar.hidden = true;
   info.append(
     el("b", j.name),
@@ -800,7 +855,9 @@ function badge() {
 // blocks automatic downloads. Clearing the history releases it early.
 function offerDownload(j, blob, cleanup) {
   const link = el("a", "Save file", "saveFile");
-  link.href = URL.createObjectURL(blob);
+  link.href = URL.createObjectURL(
+    blob.slice(0, blob.size, "application/octet-stream"),
+  );
   link.download = j.name;
   const timer = setTimeout(() => j.releaseDownload?.(), 120000);
   j.releaseDownload = () => {

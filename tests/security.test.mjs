@@ -114,3 +114,47 @@ test("Startup with different network certificates", async (t) => {
     verifyInstance(local, saved, Buffer.from("Another page")),
   );
 });
+
+test("Online discovery rejects invalid requests before cache access", async () => {
+  const { default: api } = await import("../api/nearby.js");
+  const headers = {
+    host: "example.test",
+    origin: "https://example.test",
+    "content-type": "application/json",
+    "x-vercel-forwarded-for": "192.0.2.1",
+  };
+  async function check(expected, overrides) {
+    let code;
+    await api(
+      {
+        method: "POST",
+        headers,
+        body: { secret: crypto.randomUUID() },
+        ...overrides,
+      },
+      {
+        setHeader(k, v) {
+          assert.equal(v, "private, no-store");
+        },
+        status(n) {
+          code = n;
+          return this;
+        },
+        end() {},
+      },
+    );
+    assert.equal(code, expected);
+  }
+  await check(405, { method: "GET" });
+  await check(403, { headers: { ...headers, origin: "https://other.test" } });
+  await check(403, { headers: { ...headers, "x-vercel-forwarded-for": "" } });
+  await check(413, {
+    body: { secret: crypto.randomUUID(), data: "é".repeat(11000) },
+  });
+  await check(400, {
+    body: { secret: crypto.randomUUID(), pairRoom: "invalid" },
+  });
+  await check(400, {
+    body: { secret: crypto.randomUUID(), connected: ["invalid"] },
+  });
+});

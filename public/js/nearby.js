@@ -59,7 +59,11 @@ function privateHost(address) {
   );
 }
 // Only the Vercel build loads this adapter. The local server retains its WebSocket.
-function lanDescription(sdp) {
+function lanDescription(sdp, probe = false) {
+  // For anonymous hotspot checks, share only randomized mDNS labels.
+  const mdns = probe
+    ? /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.local\.?$/i
+    : /^[a-z0-9-]{1,63}\.local\.?$/i;
   if (
     typeof sdp !== "string" ||
     sdp.length > 12000 ||
@@ -78,8 +82,8 @@ function lanDescription(sdp) {
         fields[2]?.toLowerCase() === "udp" &&
         fields[6] === "typ" &&
         fields[7] === "host" &&
-        (/^[a-z0-9-]{1,64}\.local\.?$/i.test(fields[4]) ||
-          (pairToken && privateHost(fields[4])))
+        (mdns.test(fields[4]) ||
+          (!probe && pairToken && privateHost(fields[4])))
       );
     })
     .join("\r\n");
@@ -248,13 +252,21 @@ window.NearbySocket = class {
         )
           this.start(key).catch(() => {});
       this.failures = 0;
+      if (others().length) {
+        this.searchStarted = 0;
+        $("#hotspot").hidden = true;
+      }
       if (!others().length) {
+        this.searchStarted ||= Date.now();
+        $("#hotspot").hidden = pairToken
+          ? false
+          : Date.now() - this.searchStarted < 12000;
         if (!peers.length) this.waitingSince = 0;
         else this.waitingSince ||= Date.now();
         $("#lead").textContent = !peers.length
           ? pairToken
             ? "Waiting for the other device to open the private link."
-            : "Open DropGo on the other device. Wi-Fi and mobile hotspots are checked automatically."
+            : "Looking for devices on Wi-Fi or a hotspot."
           : Date.now() - this.waitingSince < 14000
             ? "Checking the direct connection…"
             : "No direct connection. Allow local network access or try a different Wi-Fi network.";
@@ -291,7 +303,7 @@ window.NearbySocket = class {
   }
   async answer(link, sdp) {
     try {
-      const remote = lanDescription(sdp);
+      const remote = lanDescription(sdp, link.probe);
       if (!link.hasHost && !hasHost(remote)) this.unavailable();
       await link.pc.setRemoteDescription({ type: "answer", sdp: remote });
     } catch {
@@ -423,7 +435,7 @@ window.NearbySocket = class {
         pc.ondatachannel = (e) => attach(e.channel);
         await pc.setRemoteDescription({
           type: "offer",
-          sdp: lanDescription(offer.sdp),
+          sdp: lanDescription(offer.sdp, probe),
         });
       } else attach(pc.createDataChannel("nearby"));
       await pc.setLocalDescription();
@@ -437,9 +449,9 @@ window.NearbySocket = class {
             }
           };
         });
-      const sdp = lanDescription(pc.localDescription.sdp);
+      const sdp = lanDescription(pc.localDescription.sdp, probe);
       l.hasHost = hasHost(sdp);
-      if (offer && !l.hasHost && !hasHost(lanDescription(offer.sdp)))
+      if (offer && !l.hasHost && !hasHost(lanDescription(offer.sdp, probe)))
         this.unavailable();
 
       if (bridge && this.links.get(id) === l) {

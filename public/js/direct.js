@@ -450,7 +450,7 @@ async function receive(j, data) {
     j.phase === "pending" &&
     Recovery.supported(j) &&
     typeof m.id === "string" &&
-    m.id.length === 36
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.id)
   ) {
     // The previous channel may still be draining while the sender reconnects.
     if (Recovery.busy.has(m.id)) return stop(j, "waiting", false);
@@ -501,7 +501,7 @@ async function receive(j, data) {
       if (
         !Recovery.supported(j) ||
         typeof m.id !== "string" ||
-        !/^[a-f0-9-]{36}$/.test(m.id)
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.id)
       )
         throw Error();
       j.transferId = m.id;
@@ -514,7 +514,9 @@ async function receive(j, data) {
         .slice(-220)
         .toWellFormed()
         .trim()
-        .replace(/[. ]+$/g, "") || "file";
+        .replace(/[. ]+$/g, "")
+        .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i, "_$1") ||
+      "file";
     job(j);
     return;
   }

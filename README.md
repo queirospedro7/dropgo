@@ -19,7 +19,7 @@ Keep both pages visible during large transfers. Mobile browsers may suspend back
 
 Connect the PC to the phone's hotspot and open the same production URL in both browsers. Keep both tabs visible. No link exchange or QR scan is required. After normal discovery, an unconnected browser also tries a limited number of local WebRTC checks for phones and computers whose network addresses differ. A browser displays a device only after the direct connection succeeds.
 
-If the devices remain isolated, check local network permissions and VPN settings. **Settings → Private link** is an optional troubleshooting tool. Share it only with the intended device. Close its existing DropGo tab before opening that link in the browser. Use **Hotspot link · Manage** to return to automatic discovery on both devices.
+Browsers cannot reliably identify tethering. After about 12 seconds without a connection, **Connect with QR** appears in the network view. You can also use **Settings → Connect with QR**. This switches to a private two-device session. Close the other device’s old DropGo tab and scan the code using its camera or copy the private link. The QR is generated in the browser. The invitation closes once the peer connects. Use **Settings → Manage hotspot** to return to automatic discovery on both devices.
 
 The private link groups two browsers even if the carrier gives them different public addresses. Its secret is stored in this tab's session storage. The link can be reused by anyone who has it, so create a new link if it has been exposed. It does not bypass network isolation. If the phone cannot reach its tethered clients over WebRTC, use a separate Wi-Fi access point that allows local traffic.
 

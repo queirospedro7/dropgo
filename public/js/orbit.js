@@ -23,6 +23,7 @@ function refreshMotion() {
     inView &&
     !reduced.matches &&
     !document.hidden &&
+    !dialog.open &&
     $("#devices").childElementCount
   )
     frame = requestAnimationFrame(moveNodes);
@@ -41,13 +42,13 @@ orbit.addEventListener("pointercancel", () => {
 function moveNodes(now) {
   if (!previous) previous = now;
   const elapsed = now - previous;
-  if (elapsed >= 30) {
+  if (elapsed >= 14) {
     previous = now;
     if (
       !dialog.open &&
       !pointedCard?.isConnected &&
       !document.body.classList.contains("drag") &&
-      !orbit.querySelector(".card:focus-visible, .card:hover, .card:active")
+      !orbit.querySelector(".card:focus-visible, .card:active")
     ) {
       rotation =
         (rotation + (Math.min(elapsed, 80) * Math.PI * 2) / 120000) %
@@ -57,6 +58,10 @@ function moveNodes(now) {
   }
   frame = requestAnimationFrame(moveNodes);
 }
+new MutationObserver(refreshMotion).observe(dialog, {
+  attributes: true,
+  attributeFilter: ["open"],
+});
 reduced.addEventListener("change", refreshMotion);
 document.addEventListener("visibilitychange", refreshMotion);
 new ResizeObserver(refreshMotion).observe(orbit);
@@ -77,7 +82,7 @@ function positionNodes() {
       ? Math.max(-rx + 28 - x, Math.min(rx - 28 - x, 0))
       : 0;
     button.style.translate = x + "px " + y + "px";
-    button.lastElementChild.style.translate = shift + "px 0";
+    if (compact) button.lastElementChild.style.translate = shift + "px 0";
     return { x, y, id: button.dataset.id };
   });
   const occupied = [];
