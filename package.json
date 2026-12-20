@@ -1,0 +1,30 @@
+{
+  "name": "dropgo",
+  "version": "4.7.2",
+  "description": "Direct file sharing on a local network",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server/index.mjs --open",
+    "test": "node --test tests/security.test.mjs && node tests/transfer.mjs && node tests/recovery.mjs && npm run test:online",
+    "test:online": "npm run build && node tests/online.mjs",
+    "test:large": "node tests/transfer.mjs --large"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@vercel/functions": "^4.0.5",
+    "lucide-static": "^1.94.0",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": "24.x"
+  }
+}

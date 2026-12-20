@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#faf9f6" />
+    <title>DropGo · Local file sharing</title>
+    <link rel="icon" href="/logo.svg" />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="launch" aria-hidden="true">
+      <strong
+        ><img src="/logo.svg" alt="" /><span>Drop</span><span>Go</span></strong
+      >
+    </div>
+    <header>
+      <button id="home" aria-label="DropGo home">
+        <img src="/logo.svg" alt="" />DropGo
+      </button>
+      <nav id="menu" aria-label="File sharing">
+        <button id="help">How it works</button
+        ><button id="activity" aria-label="Transfers">
+          <i data-i="arrow-down-up"></i><span>Transfers</span
+          ><small hidden></small>
+        </button>
+        <button id="settings" aria-label="Settings">
+          <i data-i="settings"></i><span>Settings</span>
+        </button>
+        <button
+          class="primary"
+          id="address"
+          aria-label="Copy link"
+          aria-live="polite"
+          hidden
+        >
+          <b>Copy link</b><i data-i="copy"></i>
+        </button>
+        <button id="theme" aria-label="Dark mode"><i></i></button>
+      </nav>
+    </header>
+    <main>
+      <section id="hero" aria-label="File sharing">
+        <button id="identity" hidden title="Edit device name">
+          <i data-i="laptop"></i><span>This device</span><b></b
+          ><i data-i="pencil"></i>
+        </button>
+        <div class="opening">
+          <h1>
+            <span><b>Send files to </b></span
+            ><span><b>nearby devices.</b></span>
+          </h1>
+          <div class="instructions">
+            <p>
+              Open DropGo on the same network. Drop files anywhere or choose a
+              device to start. Your files stay end-to-end encrypted.
+            </p>
+            <button id="pick" class="inspect" aria-label="Choose files">
+              <span>Choose files</span><i aria-hidden="true">↗</i>
+            </button>
+          </div>
+        </div>
+        <nav class="overview" aria-label="Device discovery">
+          <button id="discovery" aria-live="polite">Connecting…</button
+          ><button id="explore" class="inspect">
+            View devices <i aria-hidden="true">↓</i>
+          </button>
+        </nav>
+      </section>
+      <section id="stage" aria-label="Nearby devices">
+        <div id="radar">
+          <button id="dropSurface" aria-label="Choose files to share">
+            <span class="viewCursor" aria-hidden="true">↗</span>
+          </button>
+          <div id="intro">
+            <div>
+              <strong id="title" aria-live="polite">Connecting…</strong>
+              <p id="lead">Searching your network.</p>
+            </div>
+            <button id="expand" aria-label="Expand orbit" aria-expanded="false">
+              <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <div id="orbit" hidden>
+            <svg id="flows" aria-hidden="true"></svg>
+            <div id="metrics"></div>
+            <section id="mine"></section>
+            <section id="devices" aria-label="Available devices"></section>
+          </div>
+          <nav id="pages" aria-label="Device pages" hidden>
+            <button id="prev" aria-label="Previous page">
+              <i data-i="chevron-left"></i></button
+            ><span></span
+            ><button id="next" aria-label="Next page">
+              <i data-i="chevron-right"></i>
+            </button>
+          </nav>
+        </div>
+
+        <div id="queue">
+          <section id="live" aria-label="Active transfers" hidden></section>
+          <section id="recovery" hidden>
+            <h2>Waiting to reconnect</h2>
+            <div id="waiting"></div>
+          </section>
+        </div>
+        <footer>
+          <span id="status"><b>Connecting…</b></span>
+          <button id="pair" title="Show QR code" hidden>
+            <i data-i="qr-code"></i> QR code
+          </button>
+          <span id="secure"
+            ><i data-i="shield-check"></i> End-to-end encrypted</span
+          >
+        </footer>
+      </section>
+      <input id="files" type="file" multiple hidden />
+    </main>
+    <div id="dropPrompt">
+      <i data-i="folder-open"></i><b id="dropLabel">Drop to share</b
+      ><span>Choose recipients next</span>
+    </div>
+    <button id="draft" hidden>
+      <i data-i="files"></i><b></b><span></span><i data-i="arrow-up-right"></i>
+    </button>
+    <section id="panel" aria-label="Transfers" hidden>
+      <div class="heading">
+        <h2>Transfers</h2>
+        <button id="hide" aria-label="Close transfers">
+          <i data-i="x"></i>
+        </button>
+      </div>
+      <div id="history">
+        <div id="empty"><i data-i="inbox"></i>No transfers yet.</div>
+      </div>
+      <button id="clear" hidden>Clear finished transfers</button>
+    </section>
+    <dialog>
+      <div class="heading">
+        <h2></h2>
+        <button id="close" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script src="/app.js"></script>
+    <script src="/recovery.js"></script>
+    <script src="/orbit.js"></script>
+
+    <script src="/direct.js"></script>
+  </body>
+</html>

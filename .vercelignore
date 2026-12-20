@@ -1,0 +1,15 @@
+node_modules
+dist
+.git
+.vercel
+.env*
+.lume
+*.zip
+tests
+start.bat
+coverage
+test-results
+*.log
+*.pem
+*.key
+*.pfx

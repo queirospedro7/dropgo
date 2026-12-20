@@ -1,0 +1,15 @@
+node_modules/
+*.log
+.env
+.env.*
+.lume/
+*.pem
+*.key
+*.pfx
+*.zip
+coverage/
+test-results/
+Thumbs.db
+.DS_Store
+dist/
+.vercel/
