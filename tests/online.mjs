@@ -4,11 +4,22 @@ import { once } from "node:events";
 import { createServer } from "node:https";
 import { chromium, devices } from "playwright";
 
+import { networkInterfaces } from "node:os";
 import { getCache } from "@vercel/functions";
 import { createHash } from "node:crypto";
 import api from "../api/nearby.js";
 import { tls } from "../server/tls.mjs";
 import { files } from "../server/assets.mjs";
+const addresses = Object.values(networkInterfaces())
+  .flat()
+  .filter(
+    (a) =>
+      !a.internal &&
+      a.family === "IPv4" &&
+      /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(a.address),
+  )
+  .map((a) => a.address);
+let sealed = 0;
 const headers = JSON.parse(readFileSync("vercel.json", "utf8")).headers[0]
   .headers;
 const server = createServer(tls, async (req, res) => {
@@ -18,6 +29,15 @@ const server = createServer(tls, async (req, res) => {
     for await (const chunk of req) text += chunk;
     req.body = JSON.parse(text);
     assert.ok(!text.includes("192.168.31.42"));
+    for (const address of addresses)
+      assert.ok(
+        !text.includes(address),
+        "No raw private addresses in signalling",
+      );
+    if (req.body.signal) {
+      assert.ok(req.body.signal.sdp.startsWith("sealed:"));
+      sealed++;
+    }
     req.headers["x-vercel-forwarded-for"] =
       req.headers["x-test-ip"] || "192.0.2.1";
     res.status = (n) => {
@@ -42,7 +62,7 @@ const browser = await chromium.launch({
   channel: "msedge",
 });
 const errors = [];
-async function page(ip, profile) {
+async function page(ip, profile, numeric = false) {
   const p = await browser.newPage({
     ignoreHTTPSErrors: true,
     extraHTTPHeaders: { "x-test-ip": ip },
@@ -57,9 +77,8 @@ async function page(ip, profile) {
   await p.addInitScript(() => {
     window.showSaveFilePicker = undefined;
   });
-  if (profile === "iPhone 13")
-    await p.addInitScript(() => {
-      // Simulate a mobile browser exposing numeric addresses instead of mDNS.
+  if (numeric)
+    await p.addInitScript((ips) => {
       const proto = RTCPeerConnection.prototype;
       const get = Object.getOwnPropertyDescriptor(
         proto,
@@ -72,7 +91,33 @@ async function page(ip, profile) {
           return {
             type: d.type,
             sdp: d.sdp
-              .replace(/[a-z0-9-]+\.local\.?/gi, "192.168.31.42")
+              .split("\r\n")
+              .flatMap((line) =>
+                line.startsWith("a=candidate:") && line.includes(".local")
+                  ? ips.map((ip) => line.replace(/[a-z0-9-]+\.local\.?/i, ip))
+                  : line,
+              )
+              .join("\r\n"),
+          };
+        },
+      });
+    }, addresses);
+  if (profile === "iPhone 13")
+    await p.addInitScript(() => {
+      // Simulate a mobile browser unable to advertise any candidates.
+      const proto = RTCPeerConnection.prototype;
+      const get = Object.getOwnPropertyDescriptor(
+        proto,
+        "localDescription",
+      ).get;
+      Object.defineProperty(proto, "localDescription", {
+        get() {
+          const d = get.call(this);
+          if (!d) return d;
+          return {
+            type: d.type,
+            sdp: d.sdp
+              .replace(/^a=candidate:[^\r\n]*\r?\n/gm, "")
               .replace(/^c=IN IP4 .*$/gm, "c=IN IP4 192.168.31.42"),
           };
         },
@@ -185,7 +230,7 @@ try {
   console.log("Connected with one device advertising no mDNS candidates");
   assert.equal(await other.locator("#devices .card").count(), 0);
   console.log("Verified local peers and separate network isolation");
-  const cache = getCache({ namespace: "dropgo-v1" });
+  const cache = getCache({ namespace: "dropgo-v2" });
   const key = createHash("sha256")
     .update(new URL(url).host + "/192.0.2.1")
     .digest("hex")
@@ -407,6 +452,43 @@ try {
     "Touch picker, mobile recipients, download retry and mobile-to-mobile transfer OK",
   );
   assert.equal(await other.locator("#devices .card").count(), 0);
+  if (addresses.length) {
+    const desktop = await page("192.0.2.55", undefined, true);
+    const phone = await page("192.0.2.55", "Pixel 7", true);
+    await Promise.all(
+      [desktop, phone].map((p) => p.waitForSelector("#devices .card")),
+    );
+    for (const p of [desktop, phone]) {
+      assert.equal(await p.locator("#devices .card").count(), 1);
+      assert.equal(await p.locator("dialog[open]").count(), 0);
+    }
+    assert.ok(sealed >= 2);
+    const pickerEvent = phone.waitForEvent("filechooser");
+    await phone.tap("#pick");
+    await (
+      await pickerEvent
+    ).setFiles({
+      name: "local.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Private local connection"),
+    });
+    await phone.tap("#recipients .card");
+    await phone.tap("#sendFiles");
+    const downloadEvent = desktop.waitForEvent("download");
+    await desktop.click(".row .primary");
+    assert.equal(
+      readFileSync(await (await downloadEvent).path(), "utf8"),
+      "Private local connection",
+    );
+    const mixed = await page("192.0.2.55");
+    await mixed.waitForFunction(
+      () => document.querySelectorAll("#devices .card").length === 2,
+    );
+    console.log("Mixed LAN discovery OK");
+    console.log(
+      "Direct transfer with numeric-only LAN candidates and encrypted signalling OK",
+    );
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

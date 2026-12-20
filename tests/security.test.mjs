@@ -130,13 +130,25 @@ test("Online discovery rejects invalid requests before cache access", async () =
     "content-type": "application/json",
     "x-vercel-forwarded-for": "192.0.2.1",
   };
+  const publicKey = Buffer.from(
+    await crypto.subtle.exportKey(
+      "raw",
+      (
+        await crypto.subtle.generateKey(
+          { name: "ECDH", namedCurve: "P-256" },
+          false,
+          ["deriveKey"],
+        )
+      ).publicKey,
+    ),
+  ).toString("base64");
   async function check(expected, overrides) {
     let code;
     await api(
       {
         method: "POST",
         headers,
-        body: { secret: crypto.randomUUID() },
+        body: { secret: crypto.randomUUID(), publicKey },
         ...overrides,
       },
       {
@@ -152,16 +164,19 @@ test("Online discovery rejects invalid requests before cache access", async () =
     );
     assert.equal(code, expected);
   }
+  await check(400, {
+    body: { secret: crypto.randomUUID(), publicKey: "invalid" },
+  });
   await check(405, { method: "GET" });
   await check(403, { headers: { ...headers, origin: "https://other.test" } });
   await check(403, { headers: { ...headers, "x-vercel-forwarded-for": "" } });
   await check(413, {
-    body: { secret: crypto.randomUUID(), data: "é".repeat(11000) },
+    body: { secret: crypto.randomUUID(), publicKey, data: "é".repeat(11000) },
   });
   await check(400, {
-    body: { secret: crypto.randomUUID(), unexpected: true },
+    body: { secret: crypto.randomUUID(), publicKey, unexpected: true },
   });
   await check(400, {
-    body: { secret: crypto.randomUUID(), connected: ["invalid"] },
+    body: { secret: crypto.randomUUID(), publicKey, connected: ["invalid"] },
   });
 });

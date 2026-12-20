@@ -1,4 +1,16 @@
 // Only the Vercel build loads this adapter. The local server retains its WebSocket.
+function privateV4(value) {
+  const parts = value?.split(".");
+  if (
+    parts?.length !== 4 ||
+    !parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) < 256)
+  )
+    return false;
+  const [a, b] = parts.map(Number);
+  return (
+    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  );
+}
 function lanDescription(sdp) {
   const mdns = /^[a-z0-9-]{1,63}\.local\.?$/i;
   if (
@@ -19,7 +31,7 @@ function lanDescription(sdp) {
         fields[2]?.toLowerCase() === "udp" &&
         fields[6] === "typ" &&
         fields[7] === "host" &&
-        mdns.test(fields[4])
+        (mdns.test(fields[4]) || privateV4(fields[4]))
       );
     })
     .join("\r\n");
@@ -32,12 +44,86 @@ function lanDescription(sdp) {
 function hasHost(sdp) {
   return /^a=candidate:/m.test(sdp);
 }
+
+// Use a fresh, non-exportable private key per tab. Only the public key
+// travels with the short-lived presence record.
+const utf8 = new TextEncoder();
+const agreement = { name: "ECDH", namedCurve: "P-256" };
+async function discoveryIdentity() {
+  const keys = await crypto.subtle.generateKey(agreement, false, ["deriveKey"]);
+  const raw = await crypto.subtle.exportKey("raw", keys.publicKey);
+  return {
+    privateKey: keys.privateKey,
+    publicKey: btoa(String.fromCharCode(...new Uint8Array(raw))),
+  };
+}
+async function discoveryKey(privateKey, value) {
+  const raw = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+  const remote = await crypto.subtle.importKey(
+    "raw",
+    raw,
+    agreement,
+    false,
+    [],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "ECDH", public: remote },
+    privateKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+async function privateSignal(key, from, to, desc, opening) {
+  const data = opening
+    ? Uint8Array.from(atob(desc.sdp.slice(7)), (c) => c.charCodeAt(0))
+    : utf8.encode(desc.sdp);
+  const iv = opening
+    ? data.slice(0, 12)
+    : crypto.getRandomValues(new Uint8Array(12));
+  const params = {
+    name: "AES-GCM",
+    iv,
+    additionalData: utf8.encode([from, to, desc.type, desc.attempt].join("/")),
+  };
+  if (opening)
+    return new TextDecoder().decode(
+      await crypto.subtle.decrypt(params, key, data.slice(12)),
+    );
+  const encrypted = await crypto.subtle.encrypt(params, key, data);
+  return (
+    "sealed:" + btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)))
+  );
+}
 window.NearbySocket = class {
   readyState = 0;
   secret = crypto.randomUUID();
   links = new Map();
   retryAt = new Map();
+  identity = discoveryIdentity();
+  keys = new Map();
+  lastOffer = new Map();
+  async keyFor(id, publicKey) {
+    const cached = this.keys.get(id);
+    if (cached && cached.publicKey === publicKey) return cached.key;
+    const key = await discoveryKey((await this.identity).privateKey, publicKey);
+    this.keys.set(id, { key, publicKey });
+    return key;
+  }
+  wake() {
+    if (this.polling) {
+      this.again = true;
+      return;
+    }
+    clearTimeout(this.pollTimer);
+    this.pollTimer = setTimeout(() => this.poll(), 0);
+  }
   constructor() {
+    addEventListener("online", () => this.wake());
+    navigator.connection?.addEventListener?.("change", () => this.wake());
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) this.wake();
+    });
     queueMicrotask(() => {
       this.readyState = 1;
       this.onopen();
@@ -53,6 +139,7 @@ window.NearbySocket = class {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         secret: this.secret,
+        publicKey: (await this.identity).publicKey,
         ...value,
       }),
       keepalive: !!value.leave,
@@ -118,14 +205,18 @@ window.NearbySocket = class {
   reset() {
     for (const link of [...this.links.values()]) link.close();
     this.retryAt.clear();
+    this.keys.clear();
+    this.lastOffer.clear();
   }
   async poll() {
+    if (this.polling) return;
+    this.polling = true;
     try {
       const connected = [...this.links]
         .filter(([, l]) => l.peer)
         .map(([id]) => id)
         .slice(0, 20);
-      const { id, peers, inbox } = await this.post({ connected });
+      const { id, peers, inbox, keys } = await this.post({ connected });
       if (this.failures && id === this.self.id) this.list();
       if (id !== this.self.id) {
         this.reset();
@@ -137,42 +228,71 @@ window.NearbySocket = class {
       // Cache eviction must never tear down a working direct connection.
       for (const key of this.retryAt.keys())
         if (!peers.includes(key)) this.retryAt.delete(key);
+      for (const key of this.keys.keys())
+        if (!peers.includes(key) && !this.links.has(key)) {
+          this.keys.delete(key);
+          this.lastOffer.delete(key);
+        }
       for (const { sender, body } of inbox) {
         const desc = JSON.parse(body);
-        if (desc.type === "offer" && sender < id) {
-          const prev = this.links.get(sender);
-          if (prev?.peer || prev?.attempt === desc.attempt) continue;
-          prev?.close();
-          this.start(sender, desc).catch(() => {});
-        } else if (desc.type === "answer" && sender > id) {
-          const link = this.links.get(sender);
+        const link = this.links.get(sender);
+        if (link?.peer) continue;
+        if (desc.type === "offer") {
           if (
-            link?.attempt === desc.attempt &&
-            link.pc.signalingState === "have-local-offer"
+            sender >= id ||
+            link?.attempt === desc.attempt ||
+            this.lastOffer.get(sender) === desc.attempt
           )
+            continue;
+        } else if (
+          sender <= id ||
+          link?.attempt !== desc.attempt ||
+          link.pc.signalingState !== "have-local-offer"
+        )
+          continue;
+        try {
+          const key = await this.keyFor(sender, keys[sender]);
+          desc.sdp = await privateSignal(key, sender, id, desc, true);
+          if (desc.type === "offer") {
+            this.lastOffer.set(sender, desc.attempt);
+            link?.close();
+            this.start(sender, key, desc).catch(() => {});
+          } else if (this.links.get(sender) === link)
             this.answer(link, desc.sdp);
+        } catch {
+          continue;
         }
       }
-      for (const key of peers)
+      for (const key of peers) {
         if (
-          id < key &&
-          !this.links.has(key) &&
-          !(Date.now() < this.retryAt.get(key))
+          id >= key ||
+          this.links.has(key) ||
+          Date.now() < this.retryAt.get(key)
         )
-          this.start(key).catch(() => {});
+          continue;
+        try {
+          this.start(key, await this.keyFor(key, keys[key])).catch(() => {});
+        } catch {
+          continue;
+        }
+      }
       this.failures = 0;
-      if (!others().length) {
-        if (!peers.length) this.waitingSince = 0;
-        else this.waitingSince ||= Date.now();
+      if (others().length || !peers.length) {
+        this.waitingSince = 0;
+        this.noCandidates = false;
+        this.warned = false;
+      } else this.waitingSince ||= Date.now();
+      if (!others().length)
         setText(
           $("#lead"),
           !peers.length
             ? "Open Drop&Go on another device on the same Wi-Fi network."
-            : Date.now() - this.waitingSince < 14000
-              ? "Checking the direct connection…"
-              : "No direct connection. Allow local network access or try a different Wi-Fi network.",
+            : this.noCandidates
+              ? "No local addresses available. Check network permissions on both devices."
+              : Date.now() - this.waitingSince > 14000
+                ? "Still trying. Check that your Wi-Fi allows devices to communicate."
+                : "Connecting directly…",
         );
-      }
     } catch {
       $("#status b").textContent = "Reconnecting…";
       this.failures = (this.failures || 0) + 1;
@@ -184,11 +304,18 @@ window.NearbySocket = class {
       }
     }
     const pending = [...this.links.values()].some((l) => !l.peer);
-    setTimeout(
+    this.polling = false;
+    if (this.again) {
+      this.again = false;
+      this.wake();
+      return;
+    }
+    this.pollTimer = setTimeout(
       () => this.poll(),
       this.failures
         ? 8000
-        : pending
+        : pending ||
+            (this.waitingSince && Date.now() - this.waitingSince < 12000)
           ? 1050
           : document.hidden
             ? 9500
@@ -196,6 +323,7 @@ window.NearbySocket = class {
     );
   }
   unavailable() {
+    this.noCandidates = true;
     if (!this.warned && !others().length) {
       this.warned = true;
       toast(
@@ -215,19 +343,22 @@ window.NearbySocket = class {
   hello(l) {
     l.dc.send(JSON.stringify({ type: "hello", ...this.self }));
   }
-  async start(id, offer) {
+  async start(id, key, offer) {
     const pc = new RTCPeerConnection({
       iceServers: [],
       certificates: Recovery.certificate ? [Recovery.certificate] : undefined,
     });
+
     const l = {
       pc,
+
       attempt: offer?.attempt || crypto.randomUUID(),
       close: () => {
         if (this.links.get(id) !== l) return;
         clearTimeout(l.timer);
+        clearTimeout(l.disconnectTimer);
         this.links.delete(id);
-        this.retryAt.set(id, Date.now() + 4000);
+        this.retryAt.set(id, Date.now() + 1800);
         pc.close();
         if (l.peer) this.list();
       },
@@ -235,14 +366,18 @@ window.NearbySocket = class {
     this.links.set(id, l);
     l.timer = setTimeout(l.close, 18000);
     pc.onconnectionstatechange = () => {
-      if (["failed", "disconnected", "closed"].includes(pc.connectionState))
-        l.close();
+      clearTimeout(l.disconnectTimer);
+      if (pc.connectionState === "disconnected")
+        l.disconnectTimer = setTimeout(l.close, 5000);
+      if (["failed", "closed"].includes(pc.connectionState)) l.close();
     };
     const attach = (dc) => {
       if (l.dc || dc.label !== "nearby") return dc.close();
       l.dc = dc;
       dc.onclose = l.close;
       dc.onopen = () => {
+        if (l.greeted) return;
+        l.greeted = true;
         const pair =
           pc.sctp.transport.iceTransport?.getSelectedCandidatePair?.();
         if (
@@ -277,6 +412,7 @@ window.NearbySocket = class {
             };
             await Recovery.verify({ pc, peer });
             clearTimeout(l.timer);
+            if (this.links.get(id) !== l) return;
             l.peer = peer;
             this.list();
           } else if (
@@ -324,15 +460,15 @@ window.NearbySocket = class {
       if (offer && !l.hasHost && !hasHost(lanDescription(offer.sdp)))
         this.unavailable();
 
-      if (this.links.get(id) === l)
-        await this.post({
-          signal: {
-            to: id,
-            type: pc.localDescription.type,
-            sdp,
-            attempt: l.attempt,
-          },
-        });
+      if (this.links.get(id) !== l) return;
+      const signal = {
+        to: id,
+        type: pc.localDescription.type,
+        sdp,
+        attempt: l.attempt,
+      };
+      signal.sdp = await privateSignal(key, this.self.id, id, signal, false);
+      if (this.links.get(id) === l) await this.post({ signal });
     } catch {
       l.close();
     }
