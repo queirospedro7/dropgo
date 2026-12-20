@@ -529,6 +529,7 @@ async function receive(j, data) {
       throw Error();
     if (j.record) {
       j.record.staging = false;
+      j.record.startedAt ??= Date.now();
       j.record.confirmed = j.record.offset = m.offset;
       await Recovery.save(j.record);
       if (j.status) return;

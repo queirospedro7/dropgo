@@ -1,4 +1,4 @@
-# DropGo
+# Drop&Go
 
 Send files directly between browsers on a trusted local network. The Vercel build uses one stable HTTPS URL and needs no always-on personal computer. The separate Windows launcher is available for LAN-only use.
 
@@ -15,30 +15,22 @@ Open the same HTTPS link on both devices. Tap **Choose files**, select one or mo
 
 Keep both pages visible during large transfers. Mobile browsers may suspend background tabs. Automatic recovery requires supported browser storage, enough free space and the same browser profile. Local discovery still requires compatible WebRTC host candidates. Touch tests use emulated mobile profiles in Chromium and do not replace testing on physical phones.
 
-### Mobile hotspot
-
-Connect the PC to the phone's hotspot and open the same production URL in both browsers. Keep both tabs visible. No link exchange or QR scan is required. After normal discovery, an unconnected browser also tries a limited number of local WebRTC checks for phones and computers whose network addresses differ. A browser displays a device only after the direct connection succeeds.
-
-Browsers cannot reliably identify tethering. After about 12 seconds without a connection, **Connect with QR** appears in the network view. You can also use **Settings → Connect with QR**. This switches to a private two-device session. Close the other device’s old DropGo tab and scan the code using its camera or copy the private link. The QR is generated in the browser. The invitation closes once the peer connects. Use **Settings → Manage hotspot** to return to automatic discovery on both devices.
-
-The private link groups two browsers even if the carrier gives them different public addresses. Its secret is stored in this tab's session storage. The link can be reused by anyone who has it, so create a new link if it has been exposed. It does not bypass network isolation. If the phone cannot reach its tethered clients over WebRTC, use a separate Wi-Fi access point that allows local traffic.
-
 ### Online discovery
 
-In automatic mode the server initially groups short-lived, opaque session IDs by site and network egress (the same public IPv4 address or IPv6 /64). When no peer is found, the same site and Vercel country and region can also match a desktop and a mobile browser on different IP families or in the same IPv4 /24 or IPv6 /48. Only local mDNS host candidates are advertised. If one browser does not advertise any, it can still initiate local ICE checks using the other device’s mDNS name. Names are exchanged only after the direct WebRTC data channel opens. The file transfer is negotiated over that channel. File contents stay on direct WebRTC channels. **Copy link** copies only the site origin. The interface hides network addresses and verification details by default. Devices do not need a local DropGo server. Internet access is needed for discovery and reconnecting.
+The server groups short-lived, opaque session IDs by site and network egress (the same public IPv4 address or IPv6 /64). Only local mDNS host candidates are advertised. If one browser does not advertise any, it can still initiate local ICE checks using the other device’s mDNS name. Names are exchanged only after the direct WebRTC data channel opens. The file transfer is negotiated over that channel. File contents stay on direct WebRTC channels. **Copy link** copies only the site origin. The interface hides network addresses and verification details by default. Devices do not need a local Drop&Go server. Internet access is needed for discovery and reconnecting.
 
 An identical Wi-Fi name is neither required nor sufficient. VPNs, separate egress addresses, mixed IPv4 and IPv6, guest networks, mDNS filtering and two browsers that both lack WebRTC mDNS candidates may prevent discovery. A bridged LAN or multicast forwarding can extend discovery beyond a single Wi-Fi access point. The radar is not an authentication mechanism.
 
-Discovery is best effort. A mobile provider may assign unrelated addresses or regions, and the hotspot may block local traffic. Browsers refresh their entries and retry handshakes when a hint expires, is evicted or is overwritten by a simultaneous join. A cache miss can delay discovery. An open direct channel stays usable without its cache entry. If the connection fails, check network permissions, the deployment logs and the provider’s usage limits. HTTP 403 can indicate a mismatched origin or missing forwarding header. HTTP 429 indicates temporary capacity limits. Open tabs use function requests and cache operations, which count toward Vercel usage.
+Discovery is best effort. Browsers refresh their entries and retry handshakes when a hint expires, is evicted or is overwritten by a simultaneous join. A cache miss can delay discovery. An open direct channel stays usable without its cache entry. If the connection fails, check network permissions, the deployment logs and the provider’s usage limits. HTTP 403 can indicate a mismatched origin or missing forwarding header. HTTP 429 indicates temporary capacity limits. Open tabs use function requests and cache operations, which count toward Vercel usage.
 
 ## Optional LAN-only mode
 
 1. Install Node.js 24 with npm on the host computer. Run **start.bat** and keep the server running. First launch needs internet access to install the locked production dependencies. On other platforms, run `npm ci --omit=dev --ignore-scripts` followed by `node server/index.mjs`.
-2. On the first visit, verify the self-signed HTTPS certificate by comparing its SHA-256 fingerprint with the one in the host terminal. Stop if they differ. Keep the private **Open on this PC** link on the host. It grants local administrator controls.
+2. On the first visit, verify the self-signed HTTPS certificate by comparing its SHA-256 fingerprint with the output of `node server/index.mjs --fingerprint` in the project folder on the host. Stop if they differ. Keep the private **Open on this PC** link on the host. It grants local administrator controls.
 3. Press **Copy link** on the home screen and open it on other devices on the same IPv4 subnet. A QR code is optional. Use one server for the whole group. Only one tab per profile and site is active in browsers with Web Locks.
 4. Choose a device on the radar or drop files onto it. Open **Verify connection** to compare the security code on both screens before accepting each new file. Use **Transfers** to check progress and pause, resume or cancel a transfer.
 
-Click a nearby device to preselect it or click the arrow in the network view to open **Share files**. Select **Add files** or drop files into the window. Add more batches up to 40 files, remove individual items or use **Clear files**. Closing the window keeps the selection in the current page. Use the floating file count to reopen it. Reloading clears unsent selections. Only **Send** starts a transfer. Scroll down or use **View devices** to fill the screen. The arrow in the top right returns to the introduction. Select the central device to rename it. The split-circle button switches themes. DropGo respects reduced motion preferences.
+Click a nearby device to preselect it or click the arrow in the network view to open **Share files**. Select **Add files** or drop files into the window. Add more batches up to 40 files, remove individual items or use **Clear files**. Closing the window keeps the selection in the current page. Use the floating file count to reopen it. Reloading clears unsent selections. Only **Send** starts a transfer. Scroll down or use **View devices** to fill the screen. The arrow in the top right returns to the introduction. Select the central device to rename it. The split-circle button switches themes. Drop&Go respects reduced motion preferences.
 
 ## Pausing and reconnecting
 
@@ -51,7 +43,7 @@ Keep the exact URL, including the port. The host’s private loopback address an
 ### Storage and limits
 
 - Before offering a resumable file, the sender stages a local copy in 2 MiB blocks. The receiver saves data and progress together, then assembles the file. Allow room for one additional copy on the sender and up to two on the receiver. Preparation time depends on file size and disk speed.
-- If the destination is still writable and its size and modification time are unchanged, DropGo writes to it. Otherwise check the browser’s downloads. Verify that the file was saved before deleting your original.
+- If the destination is still writable and its size and modification time are unchanged, Drop&Go writes to it. Otherwise check the browser’s downloads. Verify that the file was saved before deleting your original.
 - Without automatic recovery or a save picker, the receiver holds up to 32 MiB in memory. Larger files need temporary private browser storage. Browser quotas and filesystem limits apply.
 - The sender stages a separate copy for each recipient. Up to 40 files per selection and 12 simultaneous connections per tab. Idle requests expire after roughly five minutes. Pending records older than seven days are cleared the next time the site opens. Remove unwanted transfers on both devices.
 

@@ -14,7 +14,11 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 const dir = mkdtempSync(join(tmpdir(), "dropgo-"));
 const server = spawn(process.execPath, ["server/index.mjs"], {
-  env: { ...process.env, PORT: "18443", DROPGO_IP: "127.0.0.1" },
+  env: {
+    ...process.env,
+    PORT: process.env.DROPGO_TEST_PORT || "18443",
+    DROPGO_IP: "127.0.0.1",
+  },
   stdio: ["ignore", "pipe", "inherit"],
 });
 let browser;
@@ -105,7 +109,45 @@ try {
     (old) => document.querySelector("#mine b").innerText !== old,
     firstName,
   );
-  console.log("Saved theme and random name OK");
+  assert.doesNotMatch(await a.innerText("dialog"), /certificate|SHA-256/i);
+  for (let i = 0; i < 3; i++) {
+    const previous = await a.inputValue("#deviceName");
+    await a.getByText("Generate new name").click();
+    await a.waitForFunction(
+      (old) =>
+        document.querySelector("#deviceName")?.value !== old &&
+        document.querySelector("dialog").open,
+      previous,
+    );
+    assert.equal(
+      await a.inputValue("#deviceName"),
+      await a.innerText("#mine b"),
+    );
+  }
+  await a.click("#close");
+  await a.waitForSelector("dialog", { state: "hidden" });
+  // Loopback hides LAN invitations. Exercise the regular QR button without exposing a LAN listener.
+  await a.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+    document.querySelector("#pair").hidden = false;
+  });
+  await a.hover("#pair");
+  await a.mouse.down();
+  const style = await a.locator("#pair").evaluate((b) => {
+    const s = getComputedStyle(b);
+    return [s.backgroundColor, s.boxShadow, s.outlineStyle];
+  });
+  await a.mouse.up();
+  assert.deepEqual(style, ["rgba(0, 0, 0, 0)", "none", "none"]);
+  await a.waitForSelector("dialog .qr");
+  assert.doesNotMatch(
+    await a.innerText("dialog"),
+    /certificate|fingerprint|SHA-256/i,
+  );
+  assert.equal(await a.evaluate(() => "fingerprint" in me), false);
+  await a.click("#close");
+  await a.waitForSelector("dialog", { state: "hidden" });
+  console.log("Repeated name changes, QR button and certificate privacy OK");
   await a.screenshot({ path: join(dir, "preview.png") });
   await a.setViewportSize({ width: 390, height: 844 });
   assert.ok(
@@ -129,8 +171,51 @@ try {
   const paused = await peer.boundingBox();
   await a.waitForTimeout(300);
   assert.deepEqual(await peer.boundingBox(), paused);
+  assert.equal(
+    await a.evaluate(() => frame),
+    0,
+    "No orbit callbacks while hovering",
+  );
+  // Crossing from the background onto the device, its label and back
+  // must not send the follower to its resting position at the bottom right.
+  const cursor = a.locator(".viewCursor");
+  const cx = paused.x + paused.width / 2;
+  const cy = paused.y + paused.height / 2;
+  const gap = paused.y + paused.height + 5;
+  for (const [x, y, hidden] of [
+    [cx, cy, true],
+    [cx, gap, true],
+    [cx, gap + 14, true],
+    [cx, cy, true],
+    [cx - 95, cy, false],
+    [cx, cy, true],
+    [cx + 95, cy, false],
+  ]) {
+    await a.mouse.move(x, y, { steps: 5 });
+    await a.waitForTimeout(190);
+    const state = await cursor.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2,
+        opacity: getComputedStyle(el).opacity,
+      };
+    });
+    assert.ok(
+      Math.abs(state.x - x) < 2 && Math.abs(state.y - y) < 2,
+      JSON.stringify(state),
+    );
+    assert.equal(state.opacity, hidden ? "0" : "1");
+  }
   await a.mouse.move(0, 0);
-  console.log("Orbit movement and pause OK");
+  await a.click("#mine .card");
+  await a.waitForSelector("dialog[open]");
+  assert.equal(await a.evaluate(() => frame), 0);
+  await a.keyboard.press("Escape");
+  await a.waitForSelector("dialog", { state: "hidden" });
+  await a.mouse.move(2, 2);
+  await a.waitForFunction(() => frame !== 0);
+  console.log("Orbit movement, stable cursor and pause OK");
   await a.screenshot({ path: join(dir, "paired.png") });
   assert.equal(await b.locator("dialog[open]").count(), 0);
   assert.equal(await b.evaluate(() => me.admin), false);
@@ -279,9 +364,11 @@ try {
         () =>
           document.querySelector("#flows path")?.getAttribute("d") &&
           document.querySelector(".details progress")?.value > 0 &&
-          document
-            .querySelector(".details div span")
-            ?.textContent.includes("/s"),
+          document.querySelector(".details .speed")?.textContent.includes("/s"),
+      );
+      assert.match(
+        await p.locator(".details .percent").first().innerText(),
+        /\d+%/,
       );
       assert.equal(await p.locator("#panel").isVisible(), false);
     }
@@ -305,7 +392,37 @@ try {
         .evaluate((i) => getComputedStyle(i).maskImage),
       /data:image\/svg/,
     );
-    await controller.screenshot({ path: join(dir, "paused.png") });
+    await controller.screenshot({
+      path: join(process.env.DROPGO_PREVIEWS || dir, "paused.png"),
+    });
+    if (from === a) {
+      for (const [width, height] of [
+        [320, 568],
+        [844, 390],
+        [390, 844],
+      ]) {
+        await to.setViewportSize({ width, height });
+        await to.waitForTimeout(210);
+        assert.ok(
+          await to.evaluate(() => {
+            const stats = document.querySelector(".stats");
+            const r = stats.getBoundingClientRect();
+            return (
+              r.top > 0 &&
+              r.bottom <= innerHeight &&
+              r.left >= 0 &&
+              r.right <= innerWidth &&
+              stats.scrollWidth <= stats.clientWidth + 1
+            );
+          }),
+          "Visible transfer stats at " + width,
+        );
+        if (process.env.DROPGO_PREVIEWS)
+          await to.screenshot({
+            path: join(process.env.DROPGO_PREVIEWS, "hold-" + width + ".png"),
+          });
+      }
+    }
     await controller.click("#live .hold");
     await from.waitForFunction(
       (n) => [...jobs.values()].some((j) => j.flow && j.bytes > n),
@@ -319,13 +436,29 @@ try {
           document.querySelector(".eta")?.textContent.includes("≈"),
       );
       assert.match(
-        await from.locator(".details div span").innerText(),
-        /[1-9]\d*% · [1-9].*B\/s/,
+        await from.locator(".details .speed").innerText(),
+        /[1-9].*B\/s/,
       );
-      await from.screenshot({ path: join(dir, "live.png") });
+      const previews = process.env.DROPGO_PREVIEWS || dir;
+      await from.screenshot({ path: join(previews, "live.png") });
       await to.setViewportSize({ width: 390, height: 844 });
-      await to.click("#theme");
-      await to.screenshot({ path: join(dir, "live-mobile.png") });
+      await to.evaluate(() => document.querySelector("#theme").click());
+      await to.waitForTimeout(380);
+      assert.ok(
+        await to.evaluate(() =>
+          [".percent", ".speed", ".eta"].every((sel) => {
+            const el = document.querySelector(".details " + sel);
+            const box = el.getBoundingClientRect();
+            return (
+              box.bottom <= innerHeight &&
+              box.left >= 0 &&
+              box.right <= innerWidth &&
+              el.textContent
+            );
+          }),
+        ),
+      );
+      await to.screenshot({ path: join(previews, "live-mobile.png") });
       await to.setViewportSize({ width: 1366, height: 960 });
     }
     console.log("Motion and metrics on both devices OK");
@@ -333,34 +466,62 @@ try {
       async () =>
         console.log(
           await to
-            .locator(".details div span")
+            .locator(".details .speed")
             .first()
             .innerText()
             .catch(() => ""),
         ),
       30000,
     );
-    const d = await Promise.race([
-      download,
-      to
-        .locator(".row")
-        .first()
-        .getByText(/failed|expired/)
-        .waitFor({ timeout: 1200000 })
-        .then(() => {
-          throw Error("Receive failed");
-        }),
+    // Capture the short-lived summary while the browser is writing the download.
+    const receipts = [from, to].map(async (device) => {
+      await device.waitForSelector("#completion", { timeout: 1200000 });
+      assert.equal(
+        await device.locator("#completion .transferTitle b").innerText(),
+        device === from ? "File sent" : "File received",
+      );
+      const [elapsed, speed] = await device
+        .locator("#completion .stats b")
+        .allTextContents();
+      assert.match(elapsed, /\d/);
+      assert.match(speed, /B\/s$/);
+      assert.equal(await device.evaluate(() => scrollX), 0);
+    });
+    const [d] = await Promise.all([
+      Promise.race([
+        download,
+        to
+          .locator(".row")
+          .first()
+          .getByText(/failed|expired/)
+          .waitFor({ timeout: 1200000 })
+          .then(() => {
+            throw Error("Receive failed");
+          }),
+      ]),
+      ...receipts,
     ]).finally(() => clearInterval(log));
     assert.equal(d.suggestedFilename(), "sample-ç.bin");
-    const received = await d.path();
-    console.log("Download ms", Date.now() - startTime);
-    assert.equal(await hash(received), await hash(file));
     await from
       .locator(".row")
       .first()
       .getByText(/complete/)
       .waitFor({ state: "attached" });
     assert.equal(await from.locator("#flows path").count(), 0);
+    if (process.env.DROPGO_PREVIEWS && from === a) {
+      await to.setViewportSize({ width: 390, height: 844 });
+      await to.waitForTimeout(380);
+      await from.screenshot({
+        path: join(process.env.DROPGO_PREVIEWS, "sent.png"),
+      });
+      await to.screenshot({
+        path: join(process.env.DROPGO_PREVIEWS, "received.png"),
+      });
+      await to.setViewportSize({ width: 1366, height: 960 });
+    }
+    const received = await d.path();
+    console.log("Download and receipt ms", Date.now() - startTime);
+    assert.equal(await hash(received), await hash(file));
     console.log("SHA-256 OK");
   }
   assert.deepEqual(errors, []);
@@ -368,7 +529,9 @@ try {
   for (const payload of frames) {
     assert.equal(typeof payload, "string");
     assert.ok(
-      ["login", "signal", "randomName"].includes(JSON.parse(payload).type),
+      ["login", "signal", "randomName", "address"].includes(
+        JSON.parse(payload).type,
+      ),
     );
     assert.doesNotMatch(payload, /sample-|test-file\.bin|empty\.txt/);
   }

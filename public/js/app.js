@@ -7,6 +7,9 @@ const el = (tag, txt, cls) => {
   if (cls) a.className = cls;
   return a;
 };
+function setText(node, value) {
+  if (node.textContent !== value) node.textContent = value;
+}
 function styleIcon(i, name) {
   i.dataset.i = name;
   return i;
@@ -21,11 +24,49 @@ function btn(txt, fn, cls = "", img) {
 }
 function modal(title, ...items) {
   $("#panel").hidden = true;
+  dialog.classList.remove("leaving");
   $("dialog h2").textContent = title;
   content.replaceChildren(...items);
-  dialog.showModal();
+  dialog.scrollTop = 0;
+  if (!dialog.open) dialog.showModal();
+  else $("#close").focus({ preventScroll: true });
 }
-$("#close").onclick = () => dialog.close();
+function dismissModal() {
+  if (!dialog.open || dialog.classList.contains("leaving")) return;
+  if (reduced.matches) return dialog.close();
+  dialog.classList.add("leaving");
+  const exit = dialog
+    .getAnimations()
+    .find((a) => a.animationName === "dismiss");
+  const finish = () => {
+    if (dialog.classList.contains("leaving")) dialog.close();
+  };
+  if (exit) exit.finished.then(finish, finish);
+  else finish();
+}
+$("#close").onclick = dismissModal;
+dialog.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  dismissModal();
+});
+function outside(event) {
+  const r = dialog.getBoundingClientRect();
+  return (
+    event.target === dialog &&
+    (event.clientX < r.left ||
+      event.clientX > r.right ||
+      event.clientY < r.top ||
+      event.clientY > r.bottom)
+  );
+}
+let backdropDown = false;
+dialog.onpointerdown = (e) => {
+  backdropDown = outside(e);
+};
+dialog.onclick = (e) => {
+  if (backdropDown && outside(e)) dismissModal();
+  backdropDown = false;
+};
 let reconnectTimer,
   notice,
   me,
@@ -157,138 +198,18 @@ function address(m) {
     "Connect another device",
     el(
       "p",
-      "Open this link on another device on the same network. It will appear here automatically.",
+      "Scan the QR code or open the link on another device on the same network.",
     ),
-    copyButton(),
     img,
-    el(
-      "p",
-      "Or scan the QR code. On your first visit, check the certificate’s SHA-256 fingerprint against the one on the host.",
-    ),
-    certificateDetails(),
+    copyButton(),
   );
 }
 $("#address").onclick = copyAddress;
-if (window.NearbySocket) {
-  const hotspot = $("#hotspot");
-  hotspot.textContent = "Connect with QR";
-  const changeMode = (token) => {
-    if (
-      selected.length ||
-      sessions.size ||
-      [...jobs.values()].some((j) => !j.status)
-    ) {
-      modal(
-        "Connection in use",
-        el(
-          "p",
-          "Finish transfers and clear selected files before switching connections.",
-        ),
-      );
-      return;
-    }
-    if (token) {
-      sessionStorage.setItem("dropgoPair", token);
-      sessionStorage.setItem("showInvite", "1");
-    } else {
-      sessionStorage.removeItem("dropgoPair");
-      sessionStorage.removeItem("showInvite");
-    }
-    location.reload();
-  };
-  hotspot.onclick = async () => {
-    if (!pairToken) {
-      const token = Array.from(
-        crypto.getRandomValues(new Uint8Array(32)),
-        (v) => v.toString(16).padStart(2, "0"),
-      ).join("");
-      changeMode(token);
-      return;
-    }
-    const leave = btn("Return to automatic discovery", () => changeMode(null));
-    if (others().length) {
-      modal(
-        "Hotspot connected",
-        el("p", "Your devices are connected directly."),
-        leave,
-      );
-      return;
-    }
-    const url = location.origin + "/#hotspot=" + pairToken;
-    const canvas = el("canvas");
-    canvas.id = "inviteQR";
-    canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", "Private DropGo invitation QR code");
-    const link = el("input");
-    link.id = "inviteURL";
-    link.type = "text";
-    link.readOnly = true;
-    link.value = url;
-    link.setAttribute("aria-label", "Private link");
-    link.onclick = () => link.select();
-    const status = el("p", "", "inviteStatus");
-    status.setAttribute("role", "status");
-    const copy = btn(
-      "Copy private link",
-      async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          status.textContent = "Link copied.";
-        } catch {
-          link.focus();
-          link.select();
-          status.textContent = "Copy the selected link.";
-        }
-      },
-      "primary",
-      "copy",
-    );
-    copy.id = "copyPrivate";
-    modal(
-      "Connect via hotspot",
-      el(
-        "p",
-        "Close the other device’s DropGo tab. Scan this code with its camera or open the private link on that device.",
-      ),
-      canvas,
-      link,
-      copy,
-      status,
-      leave,
-    );
-    try {
-      const { default: qr } = await import("/invite-qr.js");
-      if (canvas.isConnected)
-        await qr.toCanvas(canvas, url, {
-          width: 288,
-          margin: 4,
-          errorCorrectionLevel: "M",
-        });
-    } catch {
-      canvas.hidden = true;
-      status.textContent = "QR unavailable. Use the private link.";
-    }
-  };
-  if (sessionStorage.getItem("showInvite")) {
-    sessionStorage.removeItem("showInvite");
-    if (pairToken && !incomingInvite)
-      window.addEventListener("DOMContentLoaded", () => hotspot.click(), {
-        once: true,
-      });
-  }
-}
-function certificateDetails() {
-  const details = el("details");
-  details.append(
-    el("summary", "Verify server certificate"),
-    el("code", me.fingerprint),
-  );
-  return details;
-}
 function settings() {
   if (!me) return pair();
   const input = el("input");
   input.value = people.find((p) => p.id === me.id)?.name || "";
+  input.id = "deviceName";
   input.maxLength = 30;
   input.setAttribute("aria-label", "Device name");
   modal(
@@ -309,24 +230,13 @@ function settings() {
       "Generate new name",
       () => {
         send("randomName");
-        dialog.close();
       },
       "",
       "refresh-cw",
     ),
     copyButton(),
     btn("How it works", () => $("#help").click(), "", "circle-question-mark"),
-    ...(me.fingerprint ? [certificateDetails()] : []),
   );
-  if (window.NearbySocket)
-    content.append(
-      btn(
-        pairToken ? "Manage hotspot" : "Connect with QR",
-        () => $("#hotspot").click(),
-        "",
-        "qr-code",
-      ),
-    );
   if (me.admin)
     for (const p of others())
       content.append(
@@ -374,17 +284,28 @@ function drawOrbit() {
   const start = narrow.matches
     ? [-1, -90, -90, -90, -45][count]
     : [0, -20, 0, -90, -45, -90, 0][count];
-  d.replaceChildren();
-  for (const [index, p] of visible.entries()) {
+  const nodes = visible.map((p, index) => {
     const angle = ((start + (360 * index) / count) * Math.PI) / 180;
-    const b = card(p, () =>
-      people.some((peer) => peer.id === p.id)
-        ? choose([], p.id)
-        : (panel.hidden = false),
-    );
+    const existing = d.children[index];
+    const b =
+      existing?.dataset.id === p.id &&
+      existing.title === "Send to " + p.name &&
+      existing.dataset.mobile === String(!!p.mobile)
+        ? existing
+        : card(p, () =>
+            people.some((peer) => peer.id === p.id)
+              ? choose([], p.id)
+              : (panel.hidden = false),
+          );
     b.baseAngle = angle;
-    d.append(b);
-  }
+    b.dataset.mobile = String(!!p.mobile);
+    return b;
+  });
+  if (
+    d.childElementCount !== nodes.length ||
+    nodes.some((node, i) => d.children[i] !== node)
+  )
+    d.replaceChildren(...nodes);
   refreshMotion();
 }
 $("#prev").onclick = () => {
@@ -413,10 +334,6 @@ function render() {
   const localOnly =
     !window.NearbySocket && me?.url.endsWith("//127.0.0.1:" + location.port);
   $("#address").hidden = !!window.NearbySocket || !self || !!localOnly;
-  if (window.NearbySocket && peers.length) {
-    $("#hotspot").hidden = true;
-    if (dialog.open && $("#inviteURL")) dialog.close();
-  }
   $("#pair").hidden = !!window.NearbySocket || !self || !!localOnly;
   $("#status").classList.toggle("online", !!self);
   $("#discovery").textContent = !self
@@ -426,11 +343,7 @@ function render() {
       : peers.length === 1
         ? "1 device nearby"
         : peers.length + " devices nearby";
-  $("#title").textContent = self
-    ? window.NearbySocket && pairToken
-      ? "Private hotspot"
-      : "Your network"
-    : "Offline";
+  $("#title").textContent = self ? "Your network" : "Offline";
   $("#discovery").classList.toggle("found", peers.length > 0);
   $("#discovery").title = peers.map((p) => p.name).join(", ");
   $("#lead").textContent = !self
@@ -440,8 +353,8 @@ function render() {
         ? "Tap a device to send files."
         : "Select a device or drop files onto it."
       : !window.NearbySocket && $("#pair").hidden
-        ? "Connect to a private network and restart DropGo to discover other devices."
-        : "Open DropGo on another device to get started.";
+        ? "Connect to a private network and restart Drop&Go to discover other devices."
+        : "Open Drop&Go on another device to get started.";
   $("#identity").hidden = !center;
   if (center) {
     $("#identity b").textContent = center.name;
@@ -451,6 +364,9 @@ function render() {
   drawOrbit();
   showRecipients();
 }
+const byteFormatter = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 1,
+});
 function size(n) {
   let i = 0;
   while (n >= 1024 && i < 5) {
@@ -458,9 +374,7 @@ function size(n) {
     i++;
   }
   return (
-    n.toLocaleString("en-US", { maximumFractionDigits: 1 }) +
-    " " +
-    ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]
+    byteFormatter.format(n) + " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]
   );
 }
 const recipients = new Set();
@@ -478,6 +392,11 @@ function updateDraft() {
 draft.onclick = () => choose([]);
 function choose(files, id) {
   if (!me) return pair();
+  // A file drop can interrupt the closing animation. Keep the new selection visible.
+  if (dialog.classList.contains("leaving")) {
+    dialog.classList.remove("leaving");
+    if (!selected.length) recipients.clear();
+  }
   if (id) {
     recipients.clear();
     recipients.add(id);
@@ -566,7 +485,6 @@ function choose(files, id) {
     status,
     sendFiles,
   );
-  dialog.scrollTop = 0;
   appendSelection = (batch) => {
     if (selected.length + batch.length > 40) {
       warning.textContent = "Choose up to 40 files. This batch was not added.";
@@ -624,22 +542,39 @@ function showRecipients() {
   all.hidden = available.length < 2;
   all.textContent =
     recipients.size === available.length ? "Deselect all" : "Select all";
-  box.replaceChildren(
-    ...available.map((peer) => {
-      const b = card(peer, () => {
-        if (recipients.has(peer.id)) recipients.delete(peer.id);
-        else recipients.add(peer.id);
-        showRecipients();
-        box
-          .querySelector('[data-id="' + peer.id + '"]')
-          ?.focus({ preventScroll: true });
-      });
-      b.setAttribute("aria-pressed", recipients.has(peer.id));
-      b.title = "Select " + peer.name;
-      b.append(icon("check"));
-      return b;
-    }),
+  const current = new Map(
+    [...box.querySelectorAll(".card")].map((b) => [b.dataset.id, b]),
   );
+  const cards = available.map((peer) => {
+    const old = current.get(peer.id);
+    if (
+      old &&
+      old.title === "Select " + peer.name &&
+      old.dataset.mobile === String(!!peer.mobile)
+    ) {
+      old.setAttribute("aria-pressed", recipients.has(peer.id));
+      return old;
+    }
+    const b = card(peer, () => {
+      if (recipients.has(peer.id)) recipients.delete(peer.id);
+      else recipients.add(peer.id);
+      showRecipients();
+      box
+        .querySelector('[data-id="' + peer.id + '"]')
+        ?.focus({ preventScroll: true });
+    });
+    b.setAttribute("aria-pressed", recipients.has(peer.id));
+    b.dataset.mobile = String(!!peer.mobile);
+    b.title = "Select " + peer.name;
+    b.append(icon("check"));
+    return b;
+  });
+  if (
+    !cards.length ||
+    cards.length !== box.childElementCount ||
+    cards.some((b, i) => box.children[i] !== b)
+  )
+    box.replaceChildren(...cards);
   if (!available.length) {
     const copy = copyButton();
     box.append(
@@ -659,6 +594,10 @@ function showRecipients() {
   action.textContent = count
     ? "Send to " + count + " device" + (count === 1 ? "" : "s")
     : "Send files";
+  const arrow = el("span", "", "flight");
+  arrow.dataset.i = "arrow-up-right";
+  arrow.setAttribute("aria-hidden", "true");
+  action.append(arrow);
   action.disabled = !selected.length || !count || limit;
   $(".selectionInfo").textContent = limit
     ? "Select fewer files or devices, or wait for other transfers to finish."
@@ -670,6 +609,7 @@ function showRecipients() {
 }
 dialog.addEventListener("close", () => {
   if (!dialog.open) {
+    dialog.classList.remove("leaving");
     appendSelection = null;
     if (!selected.length) recipients.clear();
     content.replaceChildren();
@@ -684,27 +624,27 @@ document.addEventListener("keydown", (e) => {
 $("#help").onclick = () =>
   modal(
     "How it works",
-    el("b", "1. Connect your devices"),
+    el("b", "Connect your devices"),
     el(
       "p",
-      "Open the same DropGo link on both devices on a trusted local network. They’ll appear on each other’s radar automatically.",
+      "Open the same Drop&Go link on both devices on a trusted local network. They’ll appear on each other’s radar automatically.",
     ),
-    el("b", "2. Choose a device"),
+    el("b", "Choose a device"),
     el(
       "p",
       "Choose files or drop them anywhere. Select one or more recipients and press Send. Each person accepts separately.",
     ),
-    el("b", "3. Check the code"),
+    el("b", "Check the code"),
     el(
       "p",
       "Open Verify connection on both screens and compare the codes before accepting. Files travel directly between browsers over an end-to-end encrypted WebRTC connection.",
     ),
-    el("b", "4. Pick up where you left off"),
+    el("b", "Pick up where you left off"),
     el(
       "p",
       "After acceptance, reopen the same link in the same browser profiles to resume. Keep site data and enough free space on both devices. Avoid private browsing.",
     ),
-    btn("Got it", () => dialog.close(), "primary"),
+    btn("Got it", dismissModal, "primary"),
   );
 function goToSection(name) {
   $(name).scrollIntoView({
@@ -718,39 +658,61 @@ $("#home").onclick = () => goToSection("#hero");
 $("#explore").onclick = $("#discovery").onclick = () => goToSection("#stage");
 const surface = $("#dropSurface");
 const cursor = surface.querySelector(".viewCursor");
+// Track the whole stage so crossing a device never resets the arrow to its dock.
+const cursorStage = $("#stage");
+const cursorMedia = matchMedia(
+  "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+);
 let cursorFrame = 0,
-  pointer;
+  pointer,
+  dockTimer;
 function paintCursor() {
   cursorFrame = 0;
+  if (!pointer) return;
   const bounds = surface.getBoundingClientRect();
-  const radius = cursor.offsetWidth / 2 + 6;
-  const button = $("#expand").getBoundingClientRect();
-  const gap = Math.max(0, $("#intro").offsetLeft - innerWidth * 0.04);
-  const clamp = (v, len, pad = 0) =>
-    Math.min(len - radius - pad, Math.max(radius + pad, v));
-  const x = clamp(pointer.x - bounds.left, bounds.width, gap);
-  const y = clamp(pointer.y - bounds.top, bounds.height);
-  surface.classList.toggle("nearControl", pointer.y < button.bottom + radius);
+  const x = pointer.x - bounds.left;
+  const y = pointer.y - bounds.top;
+  const radius = cursor.offsetWidth / 2;
+  if (!radius) {
+    resetCursor();
+    return;
+  }
+  const nearHeader =
+    pointer.y < $("#expand").getBoundingClientRect().bottom + radius;
+  surface.classList.toggle("nearControl", nearHeader);
+  cursor.style.translate = "calc(" + x + "px - 50%) calc(" + y + "px - 50%)";
   surface.classList.add("tracking");
-  cursor.style.transform = "translate3d(" + x + "px," + y + "px,0)";
 }
-surface.onpointermove = surface.onpointerenter = (event) => {
-  if (event.pointerType !== "mouse" || reduced.matches) return;
+function scheduleCursor() {
+  if (pointer && !cursorFrame) cursorFrame = requestAnimationFrame(paintCursor);
+}
+function trackCursor(event) {
+  if (event.pointerType !== "mouse" || !cursorMedia.matches) return;
+  if (!pointer) clearTimeout(dockTimer);
   pointer = { x: event.clientX, y: event.clientY };
-  if (!cursorFrame) cursorFrame = requestAnimationFrame(paintCursor);
-};
+  scheduleCursor();
+}
 function resetCursor() {
   cancelAnimationFrame(cursorFrame);
   cursorFrame = 0;
-  surface.classList.remove("tracking", "nearControl");
-  cursor.style.transform = "";
+  pointer = null;
+  clearTimeout(dockTimer);
+  if (!surface.classList.contains("tracking")) return;
+  surface.classList.add("nearControl");
+  // Move back to the corner only after the follower has faded out.
+  dockTimer = setTimeout(() => {
+    surface.classList.remove("tracking", "nearControl");
+    cursor.style.translate = "";
+  }, 150);
 }
-surface.onpointerleave = resetCursor;
-window.addEventListener("scroll", resetCursor, { passive: true });
-matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
-  "change",
-  resetCursor,
-);
+cursorStage.addEventListener("pointerenter", trackCursor);
+cursorStage.addEventListener("pointermove", trackCursor, { passive: true });
+cursorStage.addEventListener("pointerleave", resetCursor);
+cursorStage.addEventListener("pointercancel", resetCursor);
+window.addEventListener("blur", resetCursor);
+window.addEventListener("scroll", scheduleCursor, { passive: true });
+window.addEventListener("resize", scheduleCursor);
+cursorMedia.addEventListener("change", resetCursor);
 $("#pick").onclick = () => $("#files").click();
 surface.onclick = () => (me ? choose([]) : goToSection("#stage"));
 
@@ -773,7 +735,8 @@ window.ondragover = (e) => {
   e.preventDefault();
   if (!e.dataTransfer.types.includes("Files")) return;
   e.dataTransfer.dropEffect = "copy";
-  document.body.classList.add("drag");
+  if (!document.body.classList.contains("drag"))
+    document.body.classList.add("drag");
   const over = e.target.closest?.("#devices .card");
   document
     .querySelector(".dropTarget:not(:hover)")
@@ -882,8 +845,6 @@ function finish(j, status) {
   }
   badge();
   j.row.dataset.status = status;
-  if (status === "done" && mobileDevice && j.get && j.releaseDownload)
-    panel.hidden = false;
   if (status === "done") styleIcon(j.row.querySelector("i"), "check");
   j.file = null;
   j.actions.remove();
@@ -899,6 +860,7 @@ function finish(j, status) {
   endFlow(j);
 }
 $("#clear").onclick = () => {
+  dismissCompletion();
   for (const j of jobs.values())
     if (j.status) {
       j.releaseDownload?.();
@@ -921,6 +883,9 @@ function onMessage({ data }) {
       people = m.peers;
       const self = people.find((p) => p.id === me.id);
       if (self) {
+        const field = $("#deviceName");
+        if (field && self.name !== sessionStorage.dropgoName)
+          field.value = self.name;
         sessionStorage.dropgoName = self.name;
         localStorage.dropgoName = self.name;
         localStorage.removeItem("userName");

@@ -20,8 +20,6 @@ const server = createServer(tls, async (req, res) => {
     assert.ok(!text.includes("192.168.31.42"));
     req.headers["x-vercel-forwarded-for"] =
       req.headers["x-test-ip"] || "192.0.2.1";
-    req.headers["x-vercel-ip-country"] = "PT";
-    req.headers["x-vercel-ip-country-region"] = "11";
     res.status = (n) => {
       res.statusCode = n;
       return res;
@@ -29,9 +27,10 @@ const server = createServer(tls, async (req, res) => {
     res.json = (data) => res.end(JSON.stringify(data));
     return api(req, res);
   }
-  const type = ["/nearby.js", "/invite-qr.js"].includes(req.url)
-    ? "application/javascript"
-    : files.get(req.url)?.[1];
+  const type =
+    req.url === "/nearby.js"
+      ? "application/javascript"
+      : files.get(req.url)?.[1];
   if (!type) return res.writeHead(404).end();
   res.setHeader("Content-Type", type);
   res.end(readFileSync("dist" + (req.url === "/" ? "/index.html" : req.url)));
@@ -43,7 +42,7 @@ const browser = await chromium.launch({
   channel: "msedge",
 });
 const errors = [];
-async function page(ip, profile, link = url) {
+async function page(ip, profile) {
   const p = await browser.newPage({
     ignoreHTTPSErrors: true,
     extraHTTPHeaders: { "x-test-ip": ip },
@@ -79,7 +78,7 @@ async function page(ip, profile, link = url) {
         },
       });
     });
-  await p.goto(link);
+  await p.goto(url);
   await p.waitForSelector("#mine .card");
   return p;
 }
@@ -87,8 +86,25 @@ try {
   const a = await page("192.0.2.1");
   await a.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   assert.ok(await a.isHidden("#address"));
-  assert.ok(await a.isHidden("#hotspot"));
+  assert.ok(await a.isHidden("#pair"));
+  await a.click("#help");
+  await a.waitForSelector("dialog[open]");
+  if (process.env.DROPGO_PREVIEWS) {
+    await a.waitForTimeout(500);
+    await a.screenshot({ path: process.env.DROPGO_PREVIEWS + "/help.png" });
+  }
+  await a.keyboard.press("Escape");
+  await a.waitForSelector("dialog", { state: "hidden" });
   await a.click("#settings");
+  for (let i = 0; i < 3; i++) {
+    const previous = await a.inputValue("#deviceName");
+    await a.getByText("Generate new name").click();
+    assert.notEqual(await a.inputValue("#deviceName"), previous);
+    assert.equal(
+      await a.inputValue("#deviceName"),
+      await a.innerText("#mine b"),
+    );
+  }
   await a.click(".copyButton");
   assert.equal(await a.evaluate(() => navigator.clipboard.readText()), url);
   assert.ok(!(await a.innerText("body")).includes(url));
@@ -106,7 +122,7 @@ try {
     await a.waitForTimeout(500);
     await a.screenshot({ path: process.env.DROPGO_PREVIEWS + "/arrow.png" });
   }
-  assert.equal(await a.innerText("#home"), "DropGo");
+  assert.equal(await a.innerText("#home"), "Drop&Go");
   const arrowPicker = a.waitForEvent("filechooser");
   await a.click("#pick i");
   await (await arrowPicker).setFiles([]);
@@ -195,7 +211,7 @@ try {
     );
     return t > 0.45 && t < 0.55;
   });
-  await a.mouse.wheel(0, 1200);
+  await a.mouse.wheel(230, 1200);
   await a.waitForSelector('#expand[aria-expanded="true"]');
   await a.waitForFunction(
     () =>
@@ -216,11 +232,36 @@ try {
   await a.waitForFunction(
     () => document.querySelector("#radar").getBoundingClientRect().top === 0,
   );
+  assert.equal(await a.evaluate(() => scrollX), 0);
   await a.mouse.move(1, 1);
   await a.waitForTimeout(500);
   if (process.env.DROPGO_PREVIEWS)
     await a.screenshot({ path: process.env.DROPGO_PREVIEWS + "/devices.png" });
   await b.setViewportSize({ width: 390, height: 844 });
+  const touch = await b.context().newCDPSession(b);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 260, y: 630 }],
+  });
+  for (let i = 1; i <= 10; i++)
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: 260 - i * 15, y: 630 - i * 30 }],
+    });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await b.waitForFunction(() => scrollY > 0);
+  assert.ok(
+    await b.evaluate(
+      () =>
+        scrollX === 0 && document.documentElement.scrollWidth === innerWidth,
+    ),
+  );
+  await touch.detach();
+  await b.tap("#home");
+  await b.waitForFunction(() => scrollY === 0);
   await b.tap("#expand");
   await b.waitForFunction(
     () =>
@@ -271,6 +312,7 @@ try {
       );
   });
   await a.click("#all");
+  assert.equal(await a.locator(".fileLine").count(), 1);
   assert.equal(await a.locator("#recipients [aria-pressed=true]").count(), 2);
   if (process.env.DROPGO_PREVIEWS) {
     await a.waitForTimeout(480);
@@ -300,11 +342,12 @@ try {
   };
   await snapMobile("receive");
   const again = b.waitForEvent("download");
-  await b.tap(".saveFile");
+  await b.tap("#completion .saveAgain");
   assert.equal(
     readFileSync(await (await again).path(), "utf8"),
     "Shared directly",
   );
+  await b.tap("#activity");
   await b.tap("#clear");
   await b.tap("#hide");
   await b.tap("#home");
@@ -363,82 +406,7 @@ try {
   console.log(
     "Touch picker, mobile recipients, download retry and mobile-to-mobile transfer OK",
   );
-  const tethered = await page(
-    process.env.DROPGO_HOTSPOT_IP || "2001:db8:23::7",
-    "Pixel 7",
-  );
-  await tethered.waitForSelector("#devices .card");
-  await other.waitForSelector("#devices .card");
-  assert.ok(
-    await tethered.evaluate(() =>
-      [...ws.links.values()].some((l) => l.peer && l.bridge),
-    ),
-  );
-  assert.equal(await tethered.locator("#devices .card").count(), 1);
-  const automatic = tethered.waitForEvent("filechooser");
-  await tethered.tap("#pick");
-  await (
-    await automatic
-  ).setFiles({
-    name: "automatic.txt",
-    mimeType: "text/plain",
-    buffer: Buffer.from("automatic"),
-  });
-  await tethered.tap("#recipients .card");
-  await tethered.tap("#sendFiles");
-  const autoDownload = other.waitForEvent("download");
-  await other.click(".row .primary");
-  assert.equal(
-    readFileSync(await (await autoDownload).path(), "utf8"),
-    "automatic",
-  );
-  console.log(
-    "Automatic hotspot detection and transfer across different egress addresses OK",
-  );
-  await tethered.close();
-  await other.reload();
-  await other.waitForSelector("#mine .card");
-  await other.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await other.bringToFront();
-  await other.waitForSelector("#hotspot");
-  assert.equal(await other.locator("#inviteURL").count(), 0);
-  await Promise.all([other.waitForEvent("load"), other.click("#hotspot")]);
-  await other.waitForFunction(
-    () => document.querySelector("#inviteQR")?.width === 288,
-  );
-  await other.click("#copyPrivate");
-  const privateLink = await other.evaluate(() =>
-    navigator.clipboard.readText(),
-  );
-  assert.ok(privateLink.startsWith(url + "/#hotspot="));
-  assert.equal(await other.inputValue("#inviteURL"), privateLink);
-  const android = await page("2001:db8:12::4", "Pixel 7", privateLink);
-  await android.waitForSelector("#devices .card");
-  await other.waitForSelector("#devices .card");
-  assert.equal(await android.locator("#devices .card").count(), 1);
-  assert.equal(android.url(), url + "/");
-  await other.waitForSelector("#inviteURL", { state: "detached" });
-  assert.ok(await other.isHidden("#hotspot"));
-  const file = android.waitForEvent("filechooser");
-  await android.tap("#pick");
-  await (
-    await file
-  ).setFiles({
-    name: "hotspot.txt",
-    mimeType: "text/plain",
-    buffer: Buffer.from("over hotspot"),
-  });
-  await android.tap("#recipients .card");
-  await android.tap("#sendFiles");
-  const saved = other.waitForEvent("download");
-  await other.click(".row .primary");
-  assert.equal(
-    readFileSync(await (await saved).path(), "utf8"),
-    "over hotspot",
-  );
-  console.log(
-    "Private pairing across simulated IPv4 and IPv6 egress and direct transfer OK",
-  );
+  assert.equal(await other.locator("#devices .card").count(), 0);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

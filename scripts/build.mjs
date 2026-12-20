@@ -1,4 +1,4 @@
-import { build, transform } from "esbuild";
+import { transform } from "esbuild";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { files } from "../server/assets.mjs";
 await mkdir("dist", { recursive: true });
@@ -26,21 +26,4 @@ for (const [path, [data]] of assets) {
   }
   await writeFile("dist" + (path === "/" ? "/index.html" : path), output);
 }
-// Generate private invitations on-device. Never send a link to a QR service.
-await build({
-  entryPoints: ["node_modules/qrcode/lib/browser.js"],
-  bundle: true,
-  format: "esm",
-  minify: true,
-  outfile: "dist/invite-qr.js",
-  banner: {
-    js:
-      "/*! qrcode | " +
-      (await readFile("node_modules/qrcode/license", "utf8")).replaceAll(
-        "*/",
-        "* /",
-      ) +
-      " */",
-  },
-});
-console.log("Built DropGo for Vercel");
+console.log("Built Drop&Go for Vercel");

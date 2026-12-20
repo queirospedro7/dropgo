@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import https from "node:https";
 import { WebSocket } from "ws";
@@ -15,7 +15,14 @@ test("Local HTTPS and access policies", { timeout: 20000 }, async (t) => {
   });
   t.after(() => server.kill());
   const [announcement] = await once(server.stdout, "data");
-  const fingerprint = announcement.toString().match(/SHA-256 ([0-9A-F:]+)/)[1];
+  assert.doesNotMatch(announcement.toString(), /certificate|SHA-256/i);
+  const fingerprint = execFileSync(
+    process.execPath,
+    ["server/index.mjs", "--fingerprint"],
+    { env: { ...process.env, DROPGO_IP: "127.0.0.1" }, encoding: "utf8" },
+  )
+    .trim()
+    .split(" ")[1];
   function request(path, method = "GET") {
     return new Promise((resolve, reject) => {
       const req = https.request(
@@ -152,7 +159,7 @@ test("Online discovery rejects invalid requests before cache access", async () =
     body: { secret: crypto.randomUUID(), data: "é".repeat(11000) },
   });
   await check(400, {
-    body: { secret: crypto.randomUUID(), pairRoom: "invalid" },
+    body: { secret: crypto.randomUUID(), unexpected: true },
   });
   await check(400, {
     body: { secret: crypto.randomUUID(), connected: ["invalid"] },

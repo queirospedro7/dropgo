@@ -60,7 +60,7 @@ const Recovery = (() => {
     await new Promise((resolve, reject) => {
       const note = setTimeout(() => {
         $("#discovery").textContent = "Open in another tab";
-        $("#title").textContent = "DropGo is already open";
+        $("#title").textContent = "Drop&Go is already open";
         goToSection("#stage");
         $("#lead").textContent = "Close the other tab to continue here.";
       }, 600);
@@ -225,6 +225,7 @@ const Recovery = (() => {
       r.previous = file.size;
       if (j.status) return;
     }
+    r.startedAt = Date.now();
     await save(r);
   }
   async function commit(j) {

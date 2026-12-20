@@ -26,7 +26,7 @@ for (const icon of "files check plus folder-open pause play sun moon chevron-lef
     "node_modules/lucide-static/icons/" + icon + ".svg",
   ).toString("base64");
   icons.push(
-    'i[data-i="' +
+    '[data-i="' +
       icon +
       '"]{--icon:url(data:image/svg+xml;base64,' +
       encoded +

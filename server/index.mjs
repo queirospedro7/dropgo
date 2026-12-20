@@ -8,6 +8,10 @@ import QR from "qrcode";
 import { localIPs, allowed, port, ip, local, url } from "./network.mjs";
 import { tls, fingerprint, savedCertificates } from "./tls.mjs";
 import { files } from "./assets.mjs";
+if (process.argv.includes("--fingerprint")) {
+  console.log("SHA-256 " + fingerprint);
+  process.exit(0);
+}
 const token = () => randomBytes(24).toString("hex");
 const admin = token(),
   peers = new Map();
@@ -91,7 +95,6 @@ wss.on("connection", (p, r) => {
           id: p.id,
           admin: p.admin,
           url,
-          fingerprint,
         });
         list();
         return;
@@ -204,11 +207,7 @@ for (const address of new Set(["127.0.0.1", ip])) {
     }
     try {
       const saved = savedCertificates();
-      const { profile, pin } = await verifyInstance(
-        local,
-        saved,
-        files.get("/")[0],
-      );
+      const { profile } = await verifyInstance(local, saved, files.get("/")[0]);
       const online = localIPs.has(profile.address);
       const target = online
         ? "https://" + profile.address + ":" + port
@@ -218,8 +217,7 @@ for (const address of new Set(["127.0.0.1", ip])) {
           "Network changed. Restart the server to share on the new network.",
         );
       console.log(
-        "DropGo is already running. Use Copy link to invite devices.\nCertificate SHA-256 " +
-          pin,
+        "Drop&Go is already running. Use Copy link to invite devices.",
       );
       const child = spawn("explorer.exe", [target], {
         stdio: "ignore",
@@ -232,7 +230,7 @@ for (const address of new Set(["127.0.0.1", ip])) {
       console.error(
         "Port " +
           port +
-          " is busy. DropGo could not verify the certificate and page. Close the other service or set a different PORT.",
+          " is busy. Drop&Go could not verify the running instance. Close the other service or set a different PORT.",
       );
       process.exit(1);
     }
@@ -241,14 +239,8 @@ for (const address of new Set(["127.0.0.1", ip])) {
 const start = "https://" + local + "/#" + admin;
 console.log(
   process.argv.includes("--open")
-    ? "DropGo is running. Use Copy link to invite devices.\nCertificate SHA-256 " +
-        fingerprint
-    : "DropGo • " +
-        url +
-        "\nSHA-256 " +
-        fingerprint +
-        "\nOpen on this PC " +
-        start,
+    ? "Drop&Go is running. Use Copy link to invite devices."
+    : "Drop&Go • " + url + "\nOpen on this PC " + start,
 );
 if (process.argv.includes("--open"))
   spawn("explorer.exe", [start], { stdio: "ignore" })

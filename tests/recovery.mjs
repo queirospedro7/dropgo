@@ -53,7 +53,7 @@ try {
     b = await open("receiver");
   const duplicate = await a.context().newPage();
   await duplicate.goto(a.url());
-  await duplicate.getByText("DropGo is already open").waitFor();
+  await duplicate.getByText("Drop&Go is already open").waitFor();
   await duplicate.close();
   await a.setInputFiles("#files", file);
   await a.click("dialog .card");
@@ -62,6 +62,10 @@ try {
   await b.waitForFunction(
     () => document.querySelector(".details progress")?.value > 0.1,
   );
+  const initialStart = await b.evaluate(
+    () => [...jobs.values()].find((j) => j.flow).record.startedAt,
+  );
+  assert.ok(Number.isFinite(initialStart));
   const first = await b.evaluate(
     () => [...jobs.values()].find((j) => j.flow).record.offset,
   );
@@ -111,9 +115,22 @@ try {
   );
   console.log("Resumed after closing both browsers at offset", resumed);
   assert.ok(resumed >= third);
+  assert.ok(
+    await b.evaluate(
+      (start) =>
+        [...jobs.values()].some(
+          (j) => j.record?.startedAt === start && j.priorTime > 0,
+        ),
+      initialStart,
+    ),
+  );
   const d = await download;
   assert.equal(await digest(await d.path()), expected);
-  await a.waitForFunction(() => document.querySelector("#live").hidden);
+  for (const p of [a, b]) {
+    await p.waitForSelector("#completion");
+    await p.click("#completion .mini");
+    assert.ok(await p.isHidden("#live"));
+  }
   for (const page of [a, b])
     await page.waitForFunction(async () => {
       const db = await new Promise((resolve) => {
