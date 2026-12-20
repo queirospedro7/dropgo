@@ -2111,3 +2111,26 @@ body:has(#queue > :not([hidden])) #draft {
     transition: none !important;
   }
 }
+
+#hotspot {
+  pointer-events: auto;
+  background: none;
+  padding: 6px 0;
+  min-height: 40px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#intro:has(#hotspot:not([hidden])) {
+  z-index: 1;
+}
+#intro > div {
+  max-width: 65vw;
+}
+@media (max-width: 760px) {
+  #hotspot {
+    font-size: 13px;
+  }
+  #lead {
+    max-width: 59vw;
+  }
+}

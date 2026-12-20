@@ -15,13 +15,21 @@ Open the same HTTPS link on both devices. Tap **Choose files**, select one or mo
 
 Keep both pages visible during large transfers. Mobile browsers may suspend background tabs. Automatic recovery requires supported browser storage, enough free space and the same browser profile. Local discovery still requires compatible WebRTC host candidates. Touch tests use emulated mobile profiles in Chromium and do not replace testing on physical phones.
 
+### Mobile hotspot
+
+Connect the PC to the phone's hotspot and open the same production URL in both browsers. Keep both tabs visible. No link exchange or QR scan is required. After normal discovery, an unconnected browser also tries a limited number of local WebRTC checks for phones and computers whose network addresses differ. A browser displays a device only after the direct connection succeeds.
+
+If the devices remain isolated, check local network permissions and VPN settings. **Settings → Private link** is an optional troubleshooting tool. Share it only with the intended device. Close its existing DropGo tab before opening that link in the browser. Use **Hotspot link · Manage** to return to automatic discovery on both devices.
+
+The private link groups two browsers even if the carrier gives them different public addresses. Its secret is stored in this tab's session storage. The link can be reused by anyone who has it, so create a new link if it has been exposed. It does not bypass network isolation. If the phone cannot reach its tethered clients over WebRTC, use a separate Wi-Fi access point that allows local traffic.
+
 ### Online discovery
 
-The server groups short-lived, opaque session IDs by site and network egress (the same public IPv4 address or IPv6 /64). Only local mDNS host candidates are advertised. If one browser does not advertise any, it can still initiate local ICE checks using the other device’s mDNS name. Names are exchanged only after the direct WebRTC data channel opens. The file transfer is negotiated over that channel. File contents stay on direct WebRTC channels. **Copy link** copies only the site origin. The interface hides network addresses and verification details by default. Devices do not need a local DropGo server. Internet access is needed for discovery and reconnecting.
+In automatic mode the server initially groups short-lived, opaque session IDs by site and network egress (the same public IPv4 address or IPv6 /64). When no peer is found, the same site and Vercel country and region can also match a desktop and a mobile browser on different IP families or in the same IPv4 /24 or IPv6 /48. Only local mDNS host candidates are advertised. If one browser does not advertise any, it can still initiate local ICE checks using the other device’s mDNS name. Names are exchanged only after the direct WebRTC data channel opens. The file transfer is negotiated over that channel. File contents stay on direct WebRTC channels. **Copy link** copies only the site origin. The interface hides network addresses and verification details by default. Devices do not need a local DropGo server. Internet access is needed for discovery and reconnecting.
 
 An identical Wi-Fi name is neither required nor sufficient. VPNs, separate egress addresses, mixed IPv4 and IPv6, guest networks, mDNS filtering and two browsers that both lack WebRTC mDNS candidates may prevent discovery. A bridged LAN or multicast forwarding can extend discovery beyond a single Wi-Fi access point. The radar is not an authentication mechanism.
 
-Discovery is best effort. Browsers refresh their entries and retry handshakes when a hint expires, is evicted or is overwritten by a simultaneous join. A cache miss can delay discovery. An open direct channel stays usable without its cache entry. If the connection fails, check network permissions, the deployment logs and the provider’s usage limits. HTTP 403 can indicate a mismatched origin or missing forwarding header. HTTP 429 indicates temporary capacity limits. Open tabs use function requests and cache operations, which count toward Vercel usage.
+Discovery is best effort. A mobile provider may assign unrelated addresses or regions, and the hotspot may block local traffic. Browsers refresh their entries and retry handshakes when a hint expires, is evicted or is overwritten by a simultaneous join. A cache miss can delay discovery. An open direct channel stays usable without its cache entry. If the connection fails, check network permissions, the deployment logs and the provider’s usage limits. HTTP 403 can indicate a mismatched origin or missing forwarding header. HTTP 429 indicates temporary capacity limits. Open tabs use function requests and cache operations, which count toward Vercel usage.
 
 ## Optional LAN-only mode
 

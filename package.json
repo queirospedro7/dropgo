@@ -1,6 +1,6 @@
 {
   "name": "dropgo",
-  "version": "4.7.2",
+  "version": "4.9.0",
   "description": "Direct file sharing on a local network",
   "scripts": {
     "build": "node scripts/build.mjs",

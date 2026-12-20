@@ -1,3 +1,63 @@
+// The link fragment stays in the browsers. The API gets only the room
+// digest and an authenticated, encrypted description for this mode.
+const invitePattern = /^hotspot=([a-f0-9]{64})$/;
+const incomingInvite = invitePattern.exec(location.hash.slice(1))?.[1];
+if (incomingInvite) sessionStorage.setItem("dropgoPair", incomingInvite);
+const pairToken = sessionStorage.getItem("dropgoPair");
+const encoder = new TextEncoder();
+async function pairing(token) {
+  const bytes = Uint8Array.from(token.match(/../g), (v) => parseInt(v, 16));
+  const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [
+    "encrypt",
+    "decrypt",
+  ]);
+  const room = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (n) => n.toString(16).padStart(2, "0"),
+  ).join("");
+  const options = (iv, from, to, desc) => ({
+    name: "AES-GCM",
+    iv,
+    additionalData: encoder.encode(
+      [room, from, to, desc.type, desc.attempt].join("/"),
+    ),
+  });
+  return {
+    room,
+    async seal(from, to, desc) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const cipher = await crypto.subtle.encrypt(
+        options(iv, from, to, desc),
+        key,
+        encoder.encode(desc.sdp),
+      );
+      return btoa(String.fromCharCode(...iv, ...new Uint8Array(cipher)));
+    },
+    async open(from, to, desc) {
+      const data = Uint8Array.from(atob(desc.sdp), (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(
+        await crypto.subtle.decrypt(
+          options(data.slice(0, 12), from, to, desc),
+          key,
+          data.slice(12),
+        ),
+      );
+    },
+  };
+}
+function privateHost(address) {
+  const parts = address.split(".");
+  if (
+    parts.length !== 4 ||
+    !parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) < 256)
+  )
+    return false;
+  return (
+    parts[0] === "10" ||
+    (parts[0] === "172" && +parts[1] >= 16 && +parts[1] <= 31) ||
+    (parts[0] === "192" && parts[1] === "168")
+  );
+}
 // Only the Vercel build loads this adapter. The local server retains its WebSocket.
 function lanDescription(sdp) {
   if (
@@ -18,7 +78,8 @@ function lanDescription(sdp) {
         fields[2]?.toLowerCase() === "udp" &&
         fields[6] === "typ" &&
         fields[7] === "host" &&
-        /^[a-z0-9-]{1,64}\.local\.?$/i.test(fields[4])
+        (/^[a-z0-9-]{1,64}\.local\.?$/i.test(fields[4]) ||
+          (pairToken && privateHost(fields[4])))
       );
     })
     .join("\r\n");
@@ -36,6 +97,8 @@ window.NearbySocket = class {
   secret = crypto.randomUUID();
   links = new Map();
   retryAt = new Map();
+  probes = new Set();
+  probe = false;
   constructor() {
     queueMicrotask(() => {
       this.readyState = 1;
@@ -47,10 +110,20 @@ window.NearbySocket = class {
     });
   }
   async post(value = {}) {
+    if (this.pair && value.signal) {
+      const signal = value.signal;
+      signal.sdp = await this.pair.seal(this.self.id, signal.to, signal);
+    }
     const response = await fetch("/api/nearby", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: this.secret, ...value }),
+      body: JSON.stringify({
+        secret: this.secret,
+        pairRoom: this.pair?.room,
+        probe: this.probe,
+        mobile: this.self?.mobile,
+        ...value,
+      }),
       keepalive: !!value.leave,
       signal: AbortSignal.timeout(9000),
     });
@@ -92,7 +165,7 @@ window.NearbySocket = class {
       this.self.name = m.name || this.random();
       this.list();
       for (const link of this.links.values())
-        if (link.dc?.readyState === "open") this.hello(link);
+        if (link.peer && link.dc?.readyState === "open") this.hello(link);
     } else if (m.type === "signal") {
       const link = this.links.get(m.to);
       if (link?.peer && link.dc.readyState === "open")
@@ -115,11 +188,23 @@ window.NearbySocket = class {
   }
   async poll() {
     try {
+      if (pairToken && !this.pair) this.pair = await pairing(pairToken);
       const connected = [...this.links]
         .filter(([, l]) => l.peer)
         .map(([id]) => id)
         .slice(0, 20);
-      const { id, peers, inbox } = await this.post({ connected });
+      this.probe =
+        !pairToken &&
+        !document.hidden &&
+        !connected.length &&
+        !!this.emptySince &&
+        Date.now() - this.emptySince > 2500;
+      const { id, peers, inbox, probes = [] } = await this.post({ connected });
+      this.probes = new Set(probes);
+      if (connected.length || peers.some((key) => !this.probes.has(key)))
+        this.emptySince = 0;
+      else this.emptySince ||= Date.now();
+      if (this.failures && id === this.self.id) this.list();
       if (id !== this.self.id) {
         this.reset();
         this.self.id = id;
@@ -132,14 +217,23 @@ window.NearbySocket = class {
         if (!peers.includes(key)) this.retryAt.delete(key);
       for (const { sender, body } of inbox) {
         const desc = JSON.parse(body);
+        if (this.pair) {
+          try {
+            desc.sdp = await this.pair.open(sender, id, desc);
+          } catch {
+            continue;
+          }
+        }
         if (desc.type === "offer" && sender < id) {
           const prev = this.links.get(sender);
-          if (prev?.peer || prev?.attempt === desc.attempt) continue;
+          if (prev?.peer || prev?.attempt === desc.attempt || prev?.bridge)
+            continue;
           prev?.close();
           this.start(sender, desc).catch(() => {});
         } else if (desc.type === "answer" && sender > id) {
           const link = this.links.get(sender);
           if (
+            !link?.bridge &&
             link?.attempt === desc.attempt &&
             link.pc.signalingState === "have-local-offer"
           )
@@ -154,10 +248,21 @@ window.NearbySocket = class {
         )
           this.start(key).catch(() => {});
       this.failures = 0;
+      if (!others().length) {
+        if (!peers.length) this.waitingSince = 0;
+        else this.waitingSince ||= Date.now();
+        $("#lead").textContent = !peers.length
+          ? pairToken
+            ? "Waiting for the other device to open the private link."
+            : "Open DropGo on the other device. Wi-Fi and mobile hotspots are checked automatically."
+          : Date.now() - this.waitingSince < 14000
+            ? "Checking the direct connection…"
+            : "No direct connection. Allow local network access or try a different Wi-Fi network.";
+      }
     } catch {
       $("#status b").textContent = "Reconnecting…";
       this.failures = (this.failures || 0) + 1;
-      if (!this.self.id) {
+      if (!this.self.id || !others().length) {
         $("#title").textContent = "Offline";
         $("#discovery").textContent = "Reconnecting…";
         $("#lead").textContent =
@@ -196,20 +301,29 @@ window.NearbySocket = class {
   hello(l) {
     l.dc.send(JSON.stringify({ type: "hello", ...this.self }));
   }
-  async start(id, offer) {
+  async start(id, offer, bridge) {
+    // A cross-family check uses a fresh certificate. Negotiate the regular
+    // identity-bound connection only over the working local channel.
+    const probe = !bridge && this.probes.has(id);
+    if (probe && [...this.links.values()].filter((l) => l.probe).length >= 4)
+      return;
     const pc = new RTCPeerConnection({
       iceServers: [],
-      certificates: Recovery.certificate ? [Recovery.certificate] : undefined,
+      certificates:
+        !probe && Recovery.certificate ? [Recovery.certificate] : undefined,
     });
     const l = {
       pc,
+      probe,
+      bridge,
       attempt: offer?.attempt || crypto.randomUUID(),
       close: () => {
         if (this.links.get(id) !== l) return;
         clearTimeout(l.timer);
         this.links.delete(id);
-        this.retryAt.set(id, Date.now() + 4000);
+        this.retryAt.set(id, Date.now() + (probe ? 30000 : 4000));
         pc.close();
+        bridge?.pc.close();
         if (l.peer) this.list();
       },
     };
@@ -233,6 +347,16 @@ window.NearbySocket = class {
           )
         )
           return l.close();
+        if (probe) {
+          if (!l.hasHost && !hasHost(pc.remoteDescription?.sdp || ""))
+            return l.close();
+          if (this.self.id < id && this.links.get(id) === l) {
+            clearTimeout(l.timer);
+            this.start(id, null, l).catch(() => l.close());
+          }
+          return;
+        }
+        bridge?.pc.close();
         this.hello(l);
       };
       dc.onmessage = async (e) => {
@@ -240,6 +364,19 @@ window.NearbySocket = class {
           if (typeof e.data !== "string" || e.data.length > 16000)
             throw Error();
           const m = JSON.parse(e.data);
+          if (probe) {
+            const current = this.links.get(id);
+            if (m.type === "offer" && current === l && id < this.self.id) {
+              clearTimeout(l.timer);
+              await this.start(id, m, l);
+            } else if (
+              m.type === "answer" &&
+              current?.bridge === l &&
+              current.attempt === m.attempt
+            )
+              await this.answer(current, m.sdp);
+            return;
+          }
           if (m.type === "hello") {
             if (
               m.id !== id ||
@@ -305,6 +442,16 @@ window.NearbySocket = class {
       if (offer && !l.hasHost && !hasHost(lanDescription(offer.sdp)))
         this.unavailable();
 
+      if (bridge && this.links.get(id) === l) {
+        bridge.dc.send(
+          JSON.stringify({
+            type: pc.localDescription.type,
+            sdp,
+            attempt: l.attempt,
+          }),
+        );
+        return;
+      }
       if (this.links.get(id) === l)
         await this.post({
           signal: {

@@ -17,6 +17,8 @@ const server = createServer(tls, async (req, res) => {
     assert.ok(!text.includes("192.168.31.42"));
     req.headers["x-vercel-forwarded-for"] =
       req.headers["x-test-ip"] || "192.0.2.1";
+    req.headers["x-vercel-ip-country"] = "PT";
+    req.headers["x-vercel-ip-country-region"] = "11";
     res.status = (n) => {
       res.statusCode = n;
       return res;
@@ -38,7 +40,7 @@ const url = "https://127.0.0.1:" + server.address().port;
 const browser = await chromium.launch({
   channel: "msedge",
 });
-async function page(ip, profile) {
+async function page(ip, profile, link = url) {
   const p = await browser.newPage({
     ignoreHTTPSErrors: true,
     extraHTTPHeaders: { "x-test-ip": ip },
@@ -74,7 +76,7 @@ async function page(ip, profile) {
         },
       });
     });
-  await p.goto(url);
+  await p.goto(link);
   await p.waitForSelector("#mine .card");
   return p;
 }
@@ -108,7 +110,7 @@ try {
   await a.click("#pick i");
   await (await arrowPicker).setFiles([]);
 
-  await a.click("#dropSurface", { position: { x: 170, y: 140 } });
+  await a.click("#dropSurface", { position: { x: 400, y: 165 } });
   assert.ok(await a.isDisabled("#sendFiles"));
   const picker = a.waitForEvent("filechooser");
   await a.click("#addFiles");
@@ -354,6 +356,75 @@ try {
   );
   console.log(
     "Touch picker, mobile recipients, download retry and mobile-to-mobile transfer OK",
+  );
+  const tethered = await page(
+    process.env.DROPGO_HOTSPOT_IP || "2001:db8:23::7",
+    "Pixel 7",
+  );
+  await tethered.waitForSelector("#devices .card");
+  await other.waitForSelector("#devices .card");
+  assert.ok(
+    await tethered.evaluate(() =>
+      [...ws.links.values()].some((l) => l.peer && l.bridge),
+    ),
+  );
+  assert.equal(await tethered.locator("#devices .card").count(), 1);
+  const automatic = tethered.waitForEvent("filechooser");
+  await tethered.tap("#pick");
+  await (
+    await automatic
+  ).setFiles({
+    name: "automatic.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("automatic"),
+  });
+  await tethered.tap("#recipients .card");
+  await tethered.tap("#sendFiles");
+  const autoDownload = other.waitForEvent("download");
+  await other.click(".row .primary");
+  assert.equal(
+    readFileSync(await (await autoDownload).path(), "utf8"),
+    "automatic",
+  );
+  console.log(
+    "Automatic hotspot detection and transfer across different egress addresses OK",
+  );
+  await tethered.close();
+  await other.reload();
+  await other.waitForSelector("#mine .card");
+  await other.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await other.bringToFront();
+  await other.click("#settings");
+  await other.getByText("Private link", { exact: true }).click();
+  await Promise.all([other.waitForEvent("load"), other.click("#copyPrivate")]);
+  const privateLink = await other.evaluate(() =>
+    navigator.clipboard.readText(),
+  );
+  assert.ok(privateLink.startsWith(url + "/#hotspot="));
+  const android = await page("2001:db8:12::4", "Pixel 7", privateLink);
+  await android.waitForSelector("#devices .card");
+  await other.waitForSelector("#devices .card");
+  assert.equal(await android.locator("#devices .card").count(), 1);
+  assert.equal(android.url(), url + "/");
+  const file = android.waitForEvent("filechooser");
+  await android.tap("#pick");
+  await (
+    await file
+  ).setFiles({
+    name: "hotspot.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("over hotspot"),
+  });
+  await android.tap("#recipients .card");
+  await android.tap("#sendFiles");
+  const saved = other.waitForEvent("download");
+  await other.click(".row .primary");
+  assert.equal(
+    readFileSync(await (await saved).path(), "utf8"),
+    "over hotspot",
+  );
+  console.log(
+    "Private pairing across simulated IPv4 and IPv6 egress and direct transfer OK",
   );
 } finally {
   await browser.close();

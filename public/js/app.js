@@ -42,7 +42,9 @@ function toast(msg) {
 const mobileDevice =
   /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const code = location.hash.slice(1) || sessionStorage.admin;
+const code = window.NearbySocket
+  ? undefined
+  : location.hash.slice(1) || sessionStorage.admin;
 history.replaceState(null, "", "/");
 
 let ws,
@@ -167,6 +169,84 @@ function address(m) {
   );
 }
 $("#address").onclick = copyAddress;
+if (window.NearbySocket) {
+  const hotspot = $("#hotspot");
+  hotspot.hidden = !pairToken;
+  hotspot.textContent = pairToken
+    ? "Hotspot link · Manage"
+    : "Connect via hotspot";
+  const changeMode = (token) => {
+    if (
+      selected.length ||
+      sessions.size ||
+      [...jobs.values()].some((j) => !j.status)
+    ) {
+      toast("Finish transfers and clear selected files first.");
+      return;
+    }
+    if (token) sessionStorage.setItem("dropgoPair", token);
+    else sessionStorage.removeItem("dropgoPair");
+    location.reload();
+  };
+  hotspot.onclick = () => {
+    const description = el(
+      "p",
+      pairToken
+        ? "Send the private link only to your other device. Close its old DropGo tab first. Both devices must be on the same local network."
+        : "Use this when sharing mobile data. Create a private link on one device, then open it on the other. This switches from automatic discovery to a two-device session.",
+    );
+    const status = el("p");
+    status.setAttribute("role", "status");
+    const copy = btn(
+      "Copy private link",
+      async () => {
+        if (
+          !pairToken &&
+          (selected.length ||
+            sessions.size ||
+            [...jobs.values()].some((j) => !j.status))
+        ) {
+          status.textContent =
+            "Finish transfers and clear selected files first.";
+          return;
+        }
+        const token =
+          pairToken ||
+          Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) =>
+            v.toString(16).padStart(2, "0"),
+          ).join("");
+        try {
+          await navigator.clipboard.writeText(
+            location.origin + "/#hotspot=" + token,
+          );
+        } catch {
+          status.textContent = "Allow clipboard access and try again.";
+          return;
+        }
+        if (pairToken) status.textContent = "Private link copied.";
+        else {
+          sessionStorage.setItem("dropgoCopied", "1");
+          changeMode(token);
+        }
+      },
+      "primary",
+      "copy",
+    );
+    copy.id = "copyPrivate";
+    const controls = [description, copy, status];
+    if (pairToken)
+      controls.push(
+        btn("Return to automatic discovery", () => changeMode(null)),
+      );
+    modal("Hotspot connection", ...controls);
+  };
+  if (sessionStorage.getItem("dropgoCopied")) {
+    sessionStorage.removeItem("dropgoCopied");
+    toast("Private link copied. Open it on your other device.");
+  }
+  if (pairToken) $("#address b").textContent = "Hotspot link";
+  if (pairToken) $("#address").onclick = hotspot.onclick;
+}
 function certificateDetails() {
   const details = el("details");
   details.append(
@@ -207,6 +287,8 @@ function settings() {
     btn("How it works", () => $("#help").click(), "", "circle-question-mark"),
     ...(me.fingerprint ? [certificateDetails()] : []),
   );
+  if (window.NearbySocket && !pairToken)
+    content.append(btn("Private link", () => $("#hotspot").click()));
   if (me.admin)
     for (const p of others())
       content.append(
@@ -302,7 +384,11 @@ function render() {
       : peers.length === 1
         ? "1 device nearby"
         : peers.length + " devices nearby";
-  $("#title").textContent = self ? "Your network" : "Offline";
+  $("#title").textContent = self
+    ? window.NearbySocket && pairToken
+      ? "Private hotspot"
+      : "Your network"
+    : "Offline";
   $("#discovery").classList.toggle("found", peers.length > 0);
   $("#discovery").title = peers.map((p) => p.name).join(", ");
   $("#lead").textContent = !self
